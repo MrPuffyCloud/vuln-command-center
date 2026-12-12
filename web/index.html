@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vulnerability command center</title>
-<meta name="description" content="Live, industry-wide vulnerability command center: CISA KEV, CVE Program records and FIRST EPSS, cross-validated and prioritised for remediation. Refreshed every 3 hours.">
+<meta name="description" content="Live, industry-wide vulnerability command center: CISA KEV, CVE Program records and FIRST EPSS, cross-validated and prioritised for remediation. Refreshed every 2 hours.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
@@ -225,7 +225,7 @@ button.vc-br[aria-pressed=true] .nm::before{content:'\25b6  '}
 </div>
 <section class="vc-card" id="feeds" style="--k:var(--g)">
 <h2>Sources and validation</h2>
-<p class="sub">Only official, machine-readable public feeds are ingested. Each record is matched against the CVE Program’s official list before it is ranked. Refreshed automatically every 3 hours by GitHub Actions.</p>
+<p class="sub">Only official, machine-readable public feeds are ingested. Each record is matched against the CVE Program’s official list before it is ranked. Refreshed automatically every 2 hours by GitHub Actions.</p>
 <div class="vc-tw">
 <table class="vc-t">
 <thead><tr><th>Source</th><th>Authority</th><th class="r">Records</th><th>Source updated</th><th class="r">In view</th><th class="r">Check pass rate</th><th>Check applied</th></tr></thead>
@@ -312,9 +312,9 @@ dash.draw('kevweeks',(el)=>{const r=dash.data('kev_weeks');if(r.status!=='ok'||!
 dash.draw('kevvendors',(el)=>{const r=dash.data('kev_vendors');if(r.status!=='ok'||!r.data){fail(el,r,'The KEV catalog failed to load.');return;}el.replaceChildren();const mx=d3.max(r.data,d=>+d.added)||1;const g=mk('div','vc-vr');for(const d of r.data){const b=mk('div','b');b.style.width=(100*d.added/mx)+'%';const i=mk('i');i.style.width=(100*d.ransomware/Math.max(1,d.added))+'%';b.append(i);const n=mk('span','n',d.vendor);n.title=d.vendor;const bw=mk('div');bw.append(b);g.append(n,bw,mk('b','num',String(d.added)));}el.append(g);});
 dash.draw('health',(el)=>{const r=dash.data('feed_health');el.replaceChildren();if(r.status!=='ok'){if(r.status==='error'){const tr=mk('tr');const td=mk('td','vc-err','Feed status failed to load.');td.colSpan=7;tr.append(td);el.append(tr);}return;}for(const d of r.data){const tr=mk('tr');const s=mk('td');s.append(link(d.url,d.source));tr.append(s,mk('td','',d.authority),mk('td','r',d3.format(',')(+d.records)),mk('td','',d.source_updated?fdt(new Date(d.source_updated)):'—'),mk('td','r',d3.format(',')(+d.in_view)),mk('td','r',d.validated_pct+'%'),mk('td','',d.check));el.append(tr);}});
 
-/* ---- sync clock: refresh runs at :17 past every 3rd UTC hour ---- */
+/* ---- sync clock: refresh runs at :00 on odd UTC hours (every 2 hours) ---- */
 let generated=null;
-const nextRun=(from)=>{const t=new Date(from);t.setUTCMinutes(17,0,0);while(t<=from||t.getUTCHours()%3!==0)t.setUTCHours(t.getUTCHours()+1);return t;};
+const nextRun=(from)=>{const t=new Date(from);t.setUTCMinutes(0,0,0);while(t<=from||t.getUTCHours()%2!==1)t.setUTCHours(t.getUTCHours()+1);return t;};
 const clock=()=>{const now=new Date();const s=document.getElementById('vc-synced'),n=document.getElementById('vc-next'),st=document.getElementById('vc-status');if(!generated)return;s.textContent=fdt(generated);const nx=nextRun(now);const mins=Math.max(0,Math.round((nx-now)/60000));n.textContent=(mins>=60?Math.floor(mins/60)+'h ':'')+(mins%60)+'m';const age=(now-generated)/3600000;const stale=age>6;document.querySelector('.vc').classList.toggle('vc-stale',stale);st.textContent=stale?'FEED STALE // LAST SYNC '+Math.round(age)+'H AGO':'GLOBAL THREAT FEED // LIVE';};
 
 /* ---- load ---- */

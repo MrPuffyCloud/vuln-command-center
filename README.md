@@ -1,6 +1,6 @@
 # Vulnerability command center
 
-A live, industry-wide vulnerability dashboard. Every 3 hours a GitHub Actions job pulls
+A live, industry-wide vulnerability dashboard. Every 2 hours a GitHub Actions job pulls
 official public feeds, cross-checks each record, ranks what to fix first, and publishes a
 static page to GitHub Pages.
 
@@ -35,7 +35,7 @@ Medium/low new CVEs are screened out unless exploited, EPSS >= 10%, or on the wa
 pipeline/vulnwatch_pipeline.py   collector + validator (Python stdlib only)
 pipeline/watchlist.txt           vendor/product keywords to always keep in view
 web/index.html                   the dashboard (static; loads data/*.json)
-.github/workflows/refresh.yml    3-hourly build + Pages deploy + monthly keep-alive
+.github/workflows/refresh.yml    2-hourly build + Pages deploy + monthly keep-alive
 ```
 
 ## Operating it
