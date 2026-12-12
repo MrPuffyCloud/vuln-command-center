@@ -37,7 +37,7 @@ jobs:
       - name: Fetch the previous published data (state + last-known-good)
         run: |
           mkdir -p prev
-          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses; do
+          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses summary; do
             curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
           done
           curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/feed.xml" -o prev/feed.xml || rm -f prev/feed.xml
@@ -71,10 +71,20 @@ jobs:
                    reason="The latest refresh failed a source fetch or validation, so the last good data is shown. See the Actions log.")
           json.dump(s, open(p, "w"))
           PY
+          python - <<'PY'
+          import json, sys
+          sys.path.insert(0, "pipeline")
+          import sitegen
+          d = "site/data"
+          rows = json.load(open(f"{d}/vulns.json"))["rows"]
+          cat = json.load(open(f"{d}/kev_catalog.json"))["rows"]
+          lib = json.load(open(f"{d}/weaknesses.json"))
+          sitegen.shards(rows, cat, d, json.load(open(f"{d}/vulns.json"))["generated"], lib)
+          PY
 
       - name: Assemble site
         run: |
-          cp web/index.html site/index.html
+          cp -r web/* site/
           if [ -f site/data/feed.xml ]; then mv site/data/feed.xml site/feed.xml; fi
           touch site/.nojekyll
           ls -la site site/data

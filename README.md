@@ -45,11 +45,30 @@ pipeline/enrich.py               enrichment: NVD, exploit sources, distro fixes
 pipeline/state.py                change tracking, deadlines, daily history
 pipeline/validate.py             publish gate (row counts, freshness, shape)
 pipeline/learn.py                timelines, insights, briefs + archive, RSS, weakness library counts
+pipeline/sitegen.py              summary.json for the home page, per-CVE and per-platform shards
 pipeline/knowledge/              hand-written explainer content
 pipeline/watchlist.txt           vendor/product keywords to always keep in view
-web/index.html                   the dashboard (static; loads data/*.json)
+web/*.html                       nine static pages (see Pages); each loads data/*.json
+web/assets/style.css             both looks: Console (default) and Matrix
+web/assets/core.js               shared shell: sidebar, search, health pill, look switch, helpers, charts
+web/assets/pages.js              one renderer per page, picked by <body data-page>
 .github/workflows/refresh.yml    2-hourly build + Pages deploy + monthly keep-alive
 ```
+
+## Pages
+
+| Page | What it holds |
+|---|---|
+| `index.html` | Dashboard: briefing banner, P1–P4 tiles with day-on-day change, escalations, top of the queue, KEV trend, global activity, deadlines, data health, watch list, quick actions |
+| `queue.html` | Full remediation queue. Filters live in the address (`?q=`, `pri=P1,P2`, `plat=`, `feed=kev`, `flag=overdue|weap|new|mine|inv|fix`, `sort=`), so any view can be shared |
+| `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes |
+| `threats.html` | Ticker, insights, exploitation radar, 72-hour intake, KEV weeks, top vendors, daily trend |
+| `platforms.html` / `platform.html?p=` | Blast-radius grid, and one page per platform |
+| `briefings.html` | Today's brief, changes since the last sync (`#changes`), weekly archive (`#2026-W50`) |
+| `learn.html` | Glossary and the weakness library (`#CWE-79`) |
+| `about.html` | Sources, validation, priority and deadline rules, limitations, privacy |
+
+The look switch in the top bar flips between **Console** (default) and **Matrix** (the original control-room look); the choice is kept in the browser. Old single-page links (`index.html#cve-…`, `#platform-…`, `#learn-…`, `#brief-…`) redirect to the new pages.
 
 ## Learning and engagement features
 
@@ -57,7 +76,7 @@ web/index.html                   the dashboard (static; loads data/*.json)
 - **Insights**: patterns computed each run (edge-device share of KEV, ransomware share, disclosure-to-exploitation time, weakness of the week, fastest public exploit, unscored share, busiest CVE assigner).
 - **Learn**: an original, plain-language explainer library for 52 weakness types (`pipeline/knowledge/weaknesses.json`) plus a glossary (CVE, CNA, CVSS, KEV, EPSS, SSVC, PoC vs weaponized, P1-P4). Explainers are conceptual and defensive only.
 - **In each queue row**: the weakness explainer, the severity score decoded into plain words, and a lifecycle timeline (ID reserved, disclosed, first public PoC, added to KEV, CISA triage, deadline).
-- **Platform pages** (`#platform-<name>`), **deep links** to any CVE (`#cve-CVE-…`), weakness (`#learn-CWE-…`) or brief (`#brief-2026-W50`) with copy-link buttons.
+- **Platform pages** and **deep links** to any CVE, weakness or brief, with copy-link buttons.
 - **Since your last visit**: the browser remembers your last visit (localStorage) and highlights what appeared since.
 - **RSS**: `feed.xml` with newly exploited vulnerabilities and weekly briefs.
 
@@ -84,7 +103,7 @@ republished marked as degraded and the run fails, so GitHub emails you.
   browser and stored only there (localStorage); nothing is uploaded.
 - **Ticket export:** "Export CSV for tickets" downloads the current filtered queue with Jira-friendly
   columns (Summary, Priority, Due date, Labels, Description).
-- **Run locally:** `python3 pipeline/vulnwatch_pipeline.py site/data [previous_data_dir] && cp web/index.html site/ && python3 -m http.server -d site`
+- **Run locally:** `python3 pipeline/vulnwatch_pipeline.py site/data [previous_data_dir] && cp -r web/* site/ && mv site/data/feed.xml site/ && python3 -m http.server -d site`
 
 The page shows the last sync time and a countdown to the next one, and flags itself as
 stale if data is more than 6 hours old.

@@ -21,7 +21,7 @@ Each file is {"generated": <UTC ISO time>, "rows": [...]}.
 import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import enrich, state, learn  # noqa: E402
+import enrich, state, learn, sitegen  # noqa: E402
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -384,7 +384,7 @@ def main():
             "platform": platform_of(v["vendorProject"], v["product"], "")}
            for v in kev["vulnerabilities"]]
     dump("kev_catalog.json", {"generated": stamp, "rows": cat})
-    lib = learn.weakness_library(rows, cat, stamp)
+    lib = sitegen.add_examples(learn.weakness_library(rows, cat, stamp), rows)
     ins = learn.insights(rows, cat, lib, stamp)
     br = learn.brief(rows, changes, ins, lib, stamp)
     archive = learn.update_archive(state.load_prev(PREV, "briefs.json"), br)
@@ -392,6 +392,10 @@ def main():
     dump("insights.json", ins)
     dump("brief.json", br)
     dump("briefs.json", archive)
+    summ = sitegen.summary(rows, cat, history, changes, WATCH, stamp)
+    summ["counts"]["new_72h"] = len(new_ids)
+    dump("summary.json", summ)
+    sitegen.shards(rows, cat, OUT, stamp, lib)
     site_url = os.environ.get("SITE_URL") or "https://mrpuffycloud.github.io/vuln-command-center/"
     open(f"{OUT}/feed.xml", "w").write(learn.rss(rows, archive, site_url, stamp))
     cl = [r for r in rows if r["feed"] == "CVE List"]

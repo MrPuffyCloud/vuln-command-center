@@ -23,7 +23,8 @@ def apply_state(rows, prev_vulns, stamp):
     """Adds first_seen, is_new, sla_start, sla_due to each row; returns the changes document."""
     prev_rows = {r["cve"]: r for r in (prev_vulns or {}).get("rows", [])}
     prev_gen = (prev_vulns or {}).get("generated")
-    new, escalated, new_kev = [], [], []
+    new, escalated, new_kev, epss_jumps, new_fix = [], [], [], [], []
+    hasfix = lambda x: bool(x.get("fix_version")) or any(f.get("fixed") != "not yet fixed" for f in (x.get("distro_fixes") or []))
     for r in rows:
         p = prev_rows.get(r["cve"])
         r["first_seen"] = (p or {}).get("first_seen") or stamp
@@ -34,6 +35,10 @@ def apply_state(rows, prev_vulns, stamp):
             escalated.append({"cve": r["cve"], "from": p.get("priority"), "to": r["priority"]})
         if prev_rows and r.get("kev_added") and not (p or {}).get("kev_added"):
             new_kev.append(r["cve"])
+        if p and p.get("epss") is not None and r.get("epss") is not None and r["epss"] - p["epss"] >= 0.10:
+            epss_jumps.append({"cve": r["cve"], "from": p["epss"], "to": r["epss"]})
+        if p and hasfix(r) and not hasfix(p):
+            new_fix.append(r["cve"])
         # remediation deadline: CISA's due date for KEV entries, else priority SLA from disclosure
         start = r.get("kev_added") or (r.get("published") or stamp)[:10]
         r["sla_start"] = start
@@ -52,7 +57,10 @@ def apply_state(rows, prev_vulns, stamp):
         "since": prev_gen,
         "generated": stamp,
         "first_run": not prev_rows,
-        "counts": {"new": len(new), "escalated": len(escalated), "new_kev": len(new_kev), "aged_out": len(gone)},
+        "counts": {"new": len(new), "escalated": len(escalated), "new_kev": len(new_kev), "aged_out": len(gone),
+                   "epss_jumps": len(epss_jumps), "new_fix": len(new_fix)},
+        "epss_jumps": [dict(brief(e["cve"]), **{"from": e["from"], "to": e["to"]}) for e in sorted(epss_jumps, key=lambda e: e["from"] - e["to"])][:30],
+        "new_fix": [brief(c) for c in order(new_fix)][:30],
         "new_kev": [brief(c) for c in order(new_kev)][:50],
         "escalated": [dict(brief(e["cve"]), **{"from": e["from"]}) for e in escalated][:50],
         "new": [brief(c) for c in order(new)][:100],
