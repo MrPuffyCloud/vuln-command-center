@@ -37,9 +37,10 @@ jobs:
       - name: Fetch the previous published data (state + last-known-good)
         run: |
           mkdir -p prev
-          for f in vulns kev_catalog intake feed_health changes history status; do
+          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses; do
             curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
           done
+          curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/feed.xml" -o prev/feed.xml || rm -f prev/feed.xml
           ls -la prev
 
       - name: Collect, enrich, validate
@@ -47,6 +48,7 @@ jobs:
         continue-on-error: true
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}/
         run: |
           mkdir -p site/data
           python pipeline/vulnwatch_pipeline.py site/data prev
@@ -56,7 +58,7 @@ jobs:
         if: steps.collect.outcome != 'success'
         run: |
           if [ ! -f prev/vulns.json ]; then echo "::error::No previous data to fall back to"; exit 1; fi
-          rm -rf site/data && mkdir -p site/data && cp prev/*.json site/data/
+          rm -rf site/data && mkdir -p site/data && cp prev/* site/data/
           python - <<'PY'
           import json, datetime
           p = "site/data/status.json"
@@ -73,6 +75,7 @@ jobs:
       - name: Assemble site
         run: |
           cp web/index.html site/index.html
+          if [ -f site/data/feed.xml ]; then mv site/data/feed.xml site/feed.xml; fi
           touch site/.nojekyll
           ls -la site site/data
 

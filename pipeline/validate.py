@@ -8,7 +8,9 @@ the previous data marked stale and fails the run, so GitHub emails the owner.
 import datetime as dt, json, os, sys
 
 new_dir, prev_dir = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
-REQUIRED = ["vulns.json", "kev_catalog.json", "intake.json", "feed_health.json", "changes.json", "history.json", "status.json"]
+REQUIRED = ["vulns.json", "kev_catalog.json", "intake.json", "feed_health.json", "changes.json", "history.json", "status.json",
+            "insights.json", "brief.json", "briefs.json", "weaknesses.json"]
+NO_ROWS = ("status.json", "changes.json", "brief.json", "weaknesses.json")
 problems = []
 
 
@@ -23,7 +25,7 @@ def load(d, n):
 new = {}
 for n in REQUIRED:
     j = load(new_dir, n)
-    if isinstance(j, Exception) or not isinstance(j, dict) or "rows" not in j and n != "status.json" and n != "changes.json":
+    if isinstance(j, Exception) or not isinstance(j, dict) or ("rows" not in j and n not in NO_ROWS):
         problems.append(f"{n}: missing or unreadable ({j if isinstance(j, Exception) else 'bad shape'})")
     new[n] = j
 

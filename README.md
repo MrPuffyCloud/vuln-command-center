@@ -44,10 +44,24 @@ pipeline/vulnwatch_pipeline.py   collector, validator, prioritiser (Python stdli
 pipeline/enrich.py               enrichment: NVD, exploit sources, distro fixes
 pipeline/state.py                change tracking, deadlines, daily history
 pipeline/validate.py             publish gate (row counts, freshness, shape)
+pipeline/learn.py                timelines, insights, briefs + archive, RSS, weakness library counts
+pipeline/knowledge/              hand-written explainer content
 pipeline/watchlist.txt           vendor/product keywords to always keep in view
 web/index.html                   the dashboard (static; loads data/*.json)
 .github/workflows/refresh.yml    2-hourly build + Pages deploy + monthly keep-alive
 ```
+
+## Learning and engagement features
+
+- **Today in 60 seconds** and a **weekly brief archive** (one entry per ISO week, kept for two years), written from each run's data.
+- **Insights**: patterns computed each run (edge-device share of KEV, ransomware share, disclosure-to-exploitation time, weakness of the week, fastest public exploit, unscored share, busiest CVE assigner).
+- **Learn**: an original, plain-language explainer library for 52 weakness types (`pipeline/knowledge/weaknesses.json`) plus a glossary (CVE, CNA, CVSS, KEV, EPSS, SSVC, PoC vs weaponized, P1-P4). Explainers are conceptual and defensive only.
+- **In each queue row**: the weakness explainer, the severity score decoded into plain words, and a lifecycle timeline (ID reserved, disclosed, first public PoC, added to KEV, CISA triage, deadline).
+- **Platform pages** (`#platform-<name>`), **deep links** to any CVE (`#cve-CVE-…`), weakness (`#learn-CWE-…`) or brief (`#brief-2026-W50`) with copy-link buttons.
+- **Since your last visit**: the browser remembers your last visit (localStorage) and highlights what appeared since.
+- **RSS**: `feed.xml` with newly exploited vulnerabilities and weekly briefs.
+
+To add or edit an explainer, edit `pipeline/knowledge/weaknesses.json`; the next run publishes it.
 
 ## Reliability
 

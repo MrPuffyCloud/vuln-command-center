@@ -81,11 +81,14 @@ def exploitdb():
 
 
 def poc_in_github(ids):
-    """{cve: number of public PoC repositories} from nomi-sec/PoC-in-GitHub."""
+    """{cve: (number of public PoC repositories, earliest repo creation date)} from nomi-sec/PoC-in-GitHub."""
     def one(cid):
         y = cid.split("-")[1]
         d = fetch(POC_URL.format(y=y, id=cid), tries=1, timeout=20)
-        return cid, (len(d) if isinstance(d, list) else 0)
+        if not isinstance(d, list) or not d:
+            return cid, 0
+        dates = sorted(str(x.get("created_at", ""))[:10] for x in d if isinstance(x, dict) and x.get("created_at"))
+        return cid, (len(d), dates[0] if dates else None)
     with ThreadPoolExecutor(16) as ex:
         res = dict(ex.map(one, ids))
     out = {k: v for k, v in res.items() if v}

@@ -21,7 +21,7 @@ Each file is {"generated": <UTC ISO time>, "rows": [...]}.
 import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import enrich, state  # noqa: E402
+import enrich, state, learn  # noqa: E402
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -261,6 +261,9 @@ def parse(rec, kev=None):
         "cvss_cna": c_cna[0] if c_cna else None,
         "cvss_cisa": c_adp[0] if c_adp else None,
         "cvss_version": (c_cna or c_adp or (None, ""))[1],
+        "cvss_vector": (c_cna or c_adp or (None, "", ""))[2],
+        "reserved": (meta.get("dateReserved") or "")[:10],
+        "cisa_triaged": ((cisa or {}).get("providerMetadata", {}).get("dateUpdated") or "")[:10],
         "severity": sev(score),
         "cwe": cwe or ((kev or {}).get("cwes") or [""])[0],
         "exploitation": expl or "unknown",
@@ -309,7 +312,7 @@ def main():
                 rows.append({"cve": cid, "feed": "CISA KEV", "title": k["vulnerabilityName"], "summary": k["shortDescription"][:260],
                              "vendor": k["vendorProject"], "product": k["product"], "assigner": "", "published": "",
                              "kev_added": k["dateAdded"], "kev_due": k["dueDate"], "ransomware": k["knownRansomwareCampaignUse"],
-                             "cvss": None, "cvss_cna": None, "cvss_cisa": None, "cvss_version": "", "severity": "Unscored",
+                             "cvss": None, "cvss_cna": None, "cvss_cisa": None, "cvss_version": "", "cvss_vector": "", "reserved": "", "cisa_triaged": "", "severity": "Unscored",
                              "cwe": (k.get("cwes") or [""])[0], "exploitation": "active", "automatable": "unknown",
                              "impact": "unknown", "priority": "P1", "priority_score": 40, "confidence": 0,
                              "checks_passed": 0, "checks_total": 1, "watchlist": False,
@@ -357,7 +360,8 @@ def main():
     dids = [r["cve"] for r in rows if r.get("platform") in linuxish or r["feed"] == "CISA KEV"]
     dfx, n6 = enrich.distro_fixes(dids); notes.append(n6)
     for r in rows:
-        r["poc_repos"] = poc.get(r["cve"], 0)
+        pv = poc.get(r["cve"])
+        r["poc_repos"], r["poc_first"] = (pv if isinstance(pv, tuple) else (0, None))
         if r["cve"] in nvd:
             r["cvss_nvd"], v = nvd[r["cve"]]
             if r["cvss"] is None:
@@ -373,11 +377,23 @@ def main():
     changes = state.apply_state(rows, prev_v, stamp)
     history = state.update_history(state.load_prev(PREV, "history.json"), rows, intake, stamp)
     dump = lambda name, obj: json.dump(obj, open(f"{OUT}/{name}", "w"), separators=(",", ":"))
+    learn.add_timelines(rows)
     dump("vulns.json", {"generated": stamp, "rows": rows})
     cat = [{"cve": v["cveID"], "vendor": v["vendorProject"], "product": v["product"], "added": v["dateAdded"],
-            "due": v["dueDate"], "ransomware": v["knownRansomwareCampaignUse"], "cwe": (v.get("cwes") or [""])[0]}
+            "due": v["dueDate"], "ransomware": v["knownRansomwareCampaignUse"], "cwe": (v.get("cwes") or [""])[0],
+            "platform": platform_of(v["vendorProject"], v["product"], "")}
            for v in kev["vulnerabilities"]]
     dump("kev_catalog.json", {"generated": stamp, "rows": cat})
+    lib = learn.weakness_library(rows, cat, stamp)
+    ins = learn.insights(rows, cat, lib, stamp)
+    br = learn.brief(rows, changes, ins, lib, stamp)
+    archive = learn.update_archive(state.load_prev(PREV, "briefs.json"), br)
+    dump("weaknesses.json", lib)
+    dump("insights.json", ins)
+    dump("brief.json", br)
+    dump("briefs.json", archive)
+    site_url = os.environ.get("SITE_URL") or "https://mrpuffycloud.github.io/vuln-command-center/"
+    open(f"{OUT}/feed.xml", "w").write(learn.rss(rows, archive, site_url, stamp))
     cl = [r for r in rows if r["feed"] == "CVE List"]
     kv = [r for r in rows if r["feed"] == "CISA KEV"]
     pct = lambda xs, k: round(100 * sum(1 for r in xs if r[k] == "pass") / max(1, sum(1 for r in xs if r[k] != "n/a")))
