@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vulnerability command center</title>
+<meta name="description" content="Live, industry-wide vulnerability command center: CISA KEV, CVE Program records and FIRST EPSS, cross-validated and prioritised for remediation. Refreshed every 3 hours.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: film control room - terse, urgent, precise
+   IDEA: a security operations wall screen
+   PICTURE: code rain behind a threat radar; heat grid; glowing queue
+   COLOUR/TYPE: near-black, phosphor green, HUD cyan, alert red, amber; JetBrains Mono + Orbitron
+   LAYOUT: hero HUD, KPI strip, blast grid + pulse, queue, exploitation trends, sources */
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#020806}
+.vc{--bg:#020806;--pn:rgba(5,20,14,.80);--ln:rgba(57,255,136,.16);--g:#39ff88;--gd:#1d7a4c;--c:#3ee0ff;--r:#ff2e55;--a:#ffb020;--un:#22322b;--ink:#cfffe3;--dim:#76ab90;--mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--disp:'Orbitron','JetBrains Mono',ui-monospace,monospace;--pad:clamp(12px,2.4vw,28px);position:relative;display:grid;gap:18px;padding:0 var(--pad) 32px;min-height:100vh;background:radial-gradient(1100px 520px at 75% -5%,rgba(62,224,255,.10),transparent 60%),radial-gradient(900px 640px at -5% 35%,rgba(57,255,136,.07),transparent 60%),linear-gradient(rgba(62,224,255,.04) 1px,transparent 1px) 0 0/100% 40px,linear-gradient(90deg,rgba(62,224,255,.04) 1px,transparent 1px) 0 0/40px 100%,var(--bg);color:var(--ink);font:14px/1.55 var(--mono);overflow-x:clip}
+.vc::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:20;background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px)}
+.vc a{color:var(--c);text-underline-offset:3px}
+.vc h2{font:600 13px/1.25 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--c);margin:0;text-shadow:0 0 10px rgba(62,224,255,.55)}
+.vc h2::before{content:'\25b8  ';color:var(--g)}
+.vc .sub{color:var(--dim);font-size:12px;margin:4px 0 0}
+.vc .num{font-variant-numeric:tabular-nums}
+.vc-card{position:relative;min-width:0;padding:18px;border:1px solid var(--ln);background-color:var(--pn);--k:var(--c);background-image:linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k)),linear-gradient(var(--k),var(--k));background-repeat:no-repeat;background-size:18px 2px,2px 18px,18px 2px,2px 18px,18px 2px,2px 18px,18px 2px,2px 18px;background-position:0 0,0 0,100% 0,100% 0,0 100%,0 100%,100% 100%,100% 100%;box-shadow:inset 0 0 50px rgba(62,224,255,.04)}
+.vc-fig{position:relative;min-height:220px;margin-top:10px}
+.vc-fig.tall{min-height:240px}
+.vc-ax{font:11px var(--mono);fill:var(--dim)}
+.vc-gl{stroke:rgba(62,224,255,.10)}
+.vc-stk{filter:drop-shadow(0 0 3px rgba(57,255,136,.35))}
+.vc-tip{position:absolute;z-index:7;pointer-events:none;background:rgba(2,12,9,.96);border:1px solid var(--c);box-shadow:0 0 18px rgba(62,224,255,.35);color:var(--ink);font:12px/1.45 var(--mono);padding:8px 10px;min-width:160px;max-width:260px}
+.vc-tip b{display:block;color:var(--c)}
+.vc-leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11.5px;color:var(--dim);margin:10px 0 0;text-transform:uppercase;letter-spacing:.06em}
+.vc-leg i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;box-shadow:0 0 6px currentColor}
+.vc-err{color:var(--r);font-size:12px}
+.vc-load{color:var(--dim);font-size:12px;padding:8px 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="vc">
+<style>
+.vc-hero{position:relative;margin:0 calc(-1*var(--pad));min-height:380px;border-bottom:1px solid var(--ln);overflow:hidden}
+.vc-rain{position:absolute;inset:0;opacity:.5}
+.vc-rain canvas{position:absolute;inset:0;display:block}
+.vc-hero::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(2,8,6,.95) 0%,rgba(2,8,6,.78) 48%,rgba(2,8,6,.35) 100%),linear-gradient(0deg,var(--bg),transparent 35%)}
+.vc-hud{position:relative;z-index:2;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,340px);gap:28px;align-items:center;padding:30px var(--pad) 22px}
+.vc-kick{color:var(--g);font-size:12px;letter-spacing:.22em;text-shadow:0 0 10px var(--g);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.vc-dot{width:9px;height:9px;border-radius:50%;background:var(--g);box-shadow:0 0 10px var(--g);flex:none}
+.vc-stale .vc-dot{background:var(--a);box-shadow:0 0 10px var(--a)}
+.vc-stale .vc-kick{color:var(--a);text-shadow:0 0 10px var(--a)}
+@media (prefers-reduced-motion:no-preference){.vc-dot{animation:vcb 1.2s steps(2,jump-none) infinite}@keyframes vcb{50%{opacity:.25}}}
+.vc h1{font:800 clamp(30px,5vw,56px)/1.02 var(--disp);letter-spacing:.02em;margin:12px 0 16px;color:#eafff3;text-shadow:0 0 22px rgba(57,255,136,.55),0 0 2px #fff;text-wrap:balance;text-transform:uppercase}
+.vc-lede{font-size:15px;max-width:62ch;margin:0;color:var(--ink)}
+.vc-lede b{font-weight:700}
+.vc-lede .r{color:var(--r);text-shadow:0 0 12px var(--r)}
+.vc-lede .c{color:var(--c);text-shadow:0 0 12px var(--c)}
+.vc-live{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;color:var(--dim);font-size:12px}
+.vc-live b{color:var(--g)}
+.vc-ring{position:relative;width:100%;max-width:340px;justify-self:end;aspect-ratio:1/1}
+.vc-ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.vc-rg{fill:none;stroke:rgba(62,224,255,.22)}
+.vc-tk{stroke:rgba(62,224,255,.5)}
+.vc-arc{filter:drop-shadow(0 0 5px currentColor)}
+.vc-bp{cursor:pointer;filter:drop-shadow(0 0 4px currentColor)}
+.vc-cn{font:800 44px var(--disp);fill:var(--r);filter:drop-shadow(0 0 10px rgba(255,46,85,.8))}
+.vc-cl{font:600 10px var(--mono);fill:var(--dim);letter-spacing:.18em}
+.vc-sweep{position:absolute;inset:3%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,transparent 0deg,transparent 290deg,rgba(57,255,136,.32) 359deg,transparent 360deg)}
+@media (prefers-reduced-motion:no-preference){.vc-sweep{animation:vcs 4.5s linear infinite}@keyframes vcs{to{transform:rotate(360deg)}}.vc-bp.P1{animation:vcpp 1.6s ease-in-out infinite}@keyframes vcpp{50%{opacity:.35}}}
+.vc-tick{position:relative;z-index:2;display:flex;align-items:stretch;border-top:1px solid rgba(255,46,85,.35);background:rgba(255,46,85,.07);font-size:12px}
+.vc-tl{flex:none;padding:8px 12px;background:var(--r);color:#14000a;font-weight:700;letter-spacing:.14em}
+.vc-tv{flex:1;overflow:hidden;white-space:nowrap;padding:8px 0;min-height:36px}
+.vc-tr{display:inline-flex;gap:40px;padding-left:20px}
+.vc-ti b{color:var(--r);text-shadow:0 0 8px var(--r);margin-right:6px}
+@media (prefers-reduced-motion:no-preference){.vc-tr{animation:vct 120s linear infinite}@keyframes vct{to{transform:translateX(-50%)}}}
+@media(max-width:760px){.vc-hud{grid-template-columns:1fr}.vc-ring{justify-self:center;max-width:300px}}
+</style>
+<header class="vc-hero" id="overview">
+<div class="vc-rain" data-draw="rain" aria-hidden="true"></div>
+<div class="vc-hud">
+<div>
+<div class="vc-kick"><span class="vc-dot"></span><span id="vc-status">GLOBAL THREAT FEED // LIVE</span></div>
+<h1>Vulnerability command center</h1>
+<p class="vc-lede"><b class="num r" data-draw="k-p1">—</b> vulnerabilities across the industry are confirmed or reported exploited and need action now; <b class="num r" data-draw="k-overdue">—</b> of the CISA-listed ones are already past CISA’s remediation deadline. The CVE Program published <b class="num c" data-draw="k-new72">—</b> new records from every vendor in the last 72 hours.</p>
+<div class="vc-live"><span>Last sync</span><b class="num" id="vc-synced">—</b><span>· next sync</span><b class="num" id="vc-next">—</b><span>· CISA + CVE Program + FIRST public feeds · every record cross-checked</span></div>
+</div>
+<div class="vc-ring" id="radar" data-draw="ring"></div>
+</div>
+<div class="vc-tick"><span class="vc-tl">EXPLOITED</span><div class="vc-tv" data-draw="ticker"></div></div>
+</header>
+<style>
+.vc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.vc-k{position:relative;padding:14px 16px 14px 18px;border:1px solid var(--ln);background-color:var(--pn);--kc:var(--c)}
+.vc-k::before{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--kc);box-shadow:0 0 12px var(--kc)}
+.vc-k .v{display:block;font:700 clamp(28px,3.4vw,40px)/1.1 var(--disp);color:var(--kc);text-shadow:0 0 16px var(--kc);font-variant-numeric:tabular-nums}
+.vc-k .l{display:block;margin-top:4px;color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.vc-k.hot{--kc:var(--r)}.vc-k.warm{--kc:var(--a)}.vc-k.grn{--kc:var(--g)}
+</style>
+<section class="vc-kpis" id="kpis">
+<div class="vc-k hot"><span class="v" data-draw="k-ransom">—</span><span class="l">Exploited + ransomware</span></div>
+<div class="vc-k warm"><span class="v" data-draw="k-due7">—</span><span class="l">KEV deadlines, next 7 days</span></div>
+<div class="vc-k warm"><span class="v" data-draw="k-p2">—</span><span class="l">P2: PoC, high EPSS, or critical + automatable</span></div>
+<div class="vc-k warm"><span class="v" data-draw="k-epss">—</span><span class="l">EPSS ≥ 10% (likely exploited soon)</span></div>
+<div class="vc-k"><span class="v" data-draw="k-crit72">—</span><span class="l">New critical CVEs, 72 h</span></div>
+<div class="vc-k"><span class="v" data-draw="k-watch">—</span><span class="l">Watch-list hits, P1–P3</span></div>
+<div class="vc-k grn"><span class="v" data-draw="k-conf">—</span><span class="l">Validation confidence, P1–P2 %</span></div>
+</section>
+<style>
+.vc-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:18px}
+.vc-bl{display:grid;gap:4px;margin-top:12px}
+.vc-br{display:grid;grid-template-columns:minmax(0,1.7fr) repeat(4,minmax(40px,1fr)) minmax(48px,.8fr);gap:4px;align-items:stretch;font:13px var(--mono);color:var(--ink);background:none;border:0;padding:0;text-align:left;width:100%}
+.vc-br.hd{font-size:10.5px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase}
+.vc-br.hd span{padding:0 8px}
+button.vc-br{cursor:pointer}
+button.vc-br:hover .nm,button.vc-br:focus-visible .nm{color:var(--c);text-shadow:0 0 8px var(--c)}
+button.vc-br:focus-visible{outline:1px solid var(--c);outline-offset:2px}
+button.vc-br[aria-pressed=true] .nm{color:var(--c);font-weight:700}
+button.vc-br[aria-pressed=true] .nm::before{content:'\25b6  '}
+.vc-br .nm{padding:7px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center}
+.vc-br .c{padding:7px 8px;text-align:right;font-variant-numeric:tabular-nums;border:1px solid rgba(62,224,255,.08);background:rgba(255,255,255,.015)}
+.vc-br .c.z{color:#3c5a4b}
+.vc-br .t{padding:7px 8px;text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+@media(max-width:600px){.vc-br{grid-template-columns:minmax(0,1.2fr) repeat(4,minmax(32px,1fr))}.vc-br .t{display:none}}
+</style>
+<div class="vc-split">
+<section class="vc-card" id="blast">
+<h2>Blast radius by platform</h2>
+<p class="sub">Every vulnerability in view, grouped by where it lands. Brighter cells hold more. Select a platform to filter the queue.</p>
+<div class="vc-bl" data-draw="blast"></div>
+</section>
+<section class="vc-card" id="pulse-card">
+<h2>Disclosure pulse</h2>
+<p class="sub">New CVE records per hour, last 72 hours, your local time, every vendor before screening</p>
+<div class="vc-fig" data-draw="pulse"></div>
+<div class="vc-leg"><span><i style="background:var(--r);color:var(--r)"></i>Critical 9.0+</span><span><i style="background:var(--a);color:var(--a)"></i>High 7.0–8.9</span><span><i style="background:var(--gd);color:var(--gd)"></i>Medium/low</span><span><i style="background:var(--un);color:var(--un)"></i>Unscored</span></div>
+</section>
+</div>
+<style>
+.vc-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 10px}
+.vc-chip{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;min-height:36px;padding:0 12px;border:1px solid rgba(62,224,255,.35);background-color:rgba(62,224,255,.04);color:var(--c);cursor:pointer}
+.vc-chip:hover{box-shadow:0 0 12px rgba(62,224,255,.3)}
+.vc-chip[aria-pressed=true]{background-color:var(--c);color:#021014;box-shadow:0 0 16px rgba(62,224,255,.6)}
+.vc-chip:focus-visible,.vc-q:focus-visible,.vc-more:focus-visible,.vc-sel:focus-visible,.vc-it>summary:focus-visible{outline:1px solid var(--g);outline-offset:2px}
+.vc-q{font:16px var(--mono);min-height:36px;padding:0 12px;border:1px solid rgba(57,255,136,.35);background-color:rgba(57,255,136,.04);color:var(--g);caret-color:var(--g);flex:1 1 200px;max-width:300px}
+.vc-q::placeholder{color:#4f7d66}
+.vc-sel{min-height:36px;font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--c);background-color:#03110d;border:1px solid rgba(62,224,255,.35);padding:0 8px}
+.vc-sep{width:1px;height:24px;background:var(--ln)}
+.vc-ql{display:grid;margin-top:4px}
+.vc-cols,.vc-it>summary{display:grid;grid-template-columns:44px 150px minmax(0,2fr) 56px 118px 96px minmax(0,2fr);gap:10px;align-items:start;padding:10px 8px}
+.vc-cols{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--ln);padding-block:6px}
+.vc-it{border-bottom:1px solid rgba(57,255,136,.09)}
+.vc-it.P1{box-shadow:inset 3px 0 0 var(--r),inset 40px 0 40px -40px rgba(255,46,85,.25)}
+.vc-it.P2{box-shadow:inset 3px 0 0 var(--a)}
+.vc-it>summary{list-style:none;cursor:pointer;font-size:13px}
+.vc-it>summary::-webkit-details-marker{display:none}
+.vc-it>summary:hover,.vc-it[open]>summary{background:rgba(62,224,255,.06)}
+.vc .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vc-pri{display:inline-block;min-width:32px;text-align:center;font-weight:700;font-size:11px;padding:2px 5px;border:1px solid currentColor;text-shadow:0 0 6px currentColor;box-shadow:0 0 10px -3px currentColor}
+.vc-pri.P1{color:var(--r)}.vc-pri.P2{color:var(--a)}.vc-pri.P3{color:var(--c)}.vc-pri.P4{color:var(--dim)}
+.vc-cve{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--c)}
+.vc-tag{display:inline-block;font-size:10.5px;padding:1px 6px;border:1px solid var(--ln);color:var(--dim);margin:4px 4px 0 0;white-space:nowrap;text-transform:uppercase;letter-spacing:.05em}
+.vc-tag.ep{border-color:rgba(255,176,32,.5);color:var(--a)}
+.vc-vp{color:var(--dim);font-size:12px}
+.vc-act{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:#a9dcc2}
+.vc-m{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.vc-m span{display:block;width:44px;height:5px;background:#12251c;overflow:hidden}
+.vc-m span i{display:block;height:100%;background:var(--g);box-shadow:0 0 8px var(--g)}
+.vc-m.lo span i{background:var(--a);box-shadow:0 0 8px var(--a)}
+.vc-ex{color:var(--dim)}
+.vc-ex.active{color:var(--r);font-weight:700;text-shadow:0 0 8px var(--r)}.vc-ex.poc{color:var(--a);font-weight:700}
+.vc-dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;padding:10px 8px 18px}
+.vc-dg h3{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--g);margin:0 0 6px}
+.vc-dg p{margin:0 0 8px;font-size:13px}
+.vc-ck{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12.5px}
+.vc-ck li::before{content:'[ok] ';color:var(--g)}
+.vc-ck .fail::before{content:'[!!] ';color:var(--r)}.vc-ck .na{color:var(--dim)}.vc-ck .na::before{content:'[--] ';color:var(--dim)}
+.vc-kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12.5px;margin:0}
+.vc-kv dt{color:var(--dim)}.vc-kv dd{margin:0}
+.vc-more{font:600 12px var(--mono);letter-spacing:.1em;text-transform:uppercase;min-height:44px;padding:0 18px;margin-top:12px;border:1px solid rgba(62,224,255,.35);background-color:rgba(62,224,255,.04);color:var(--c);cursor:pointer}
+@media(max-width:760px){.vc-cols{display:none}.vc-it>summary{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px}.vc-it>summary .w{grid-column:1/-1}.vc-sep{display:none}}
+</style>
+<section class="vc-card" id="queue-card" style="--k:var(--r)">
+<h2>Remediation queue</h2>
+<p class="sub">All vendors and platforms, ranked by exploitation then severity. Open a row for evidence, validation checks and the fix.</p>
+<div class="vc-bar" role="toolbar" aria-label="Filter the queue">
+<button class="vc-chip" data-pri="all" aria-pressed="true">All</button><button class="vc-chip" data-pri="P1" aria-pressed="false">P1 Patch now</button><button class="vc-chip" data-pri="P2" aria-pressed="false">P2 This week</button><button class="vc-chip" data-pri="P3" aria-pressed="false">P3 Plan</button><button class="vc-chip" data-pri="P4" aria-pressed="false">P4 Monitor</button>
+<span class="vc-sep"></span>
+<select class="vc-sel" id="vc-plat" aria-label="Platform"><option value="">All platforms</option><option>Windows &amp; Microsoft</option><option>Linux kernel</option><option>Linux distributions</option><option>Apple</option><option>Android &amp; mobile</option><option>Browsers</option><option>Network &amp; edge devices</option><option>Virtualization, cloud &amp; containers</option><option>Enterprise software</option><option>Open-source libraries</option><option>WordPress &amp; web CMS</option><option>Industrial &amp; OT</option><option>Other vendors</option></select>
+<button class="vc-chip" data-feed="CISA KEV" aria-pressed="false">CISA KEV only</button><button class="vc-chip" data-watch="1" aria-pressed="false">Watch list</button>
+<input class="vc-q" id="vc-q" type="search" placeholder="&gt; search CVE, vendor, CWE_" aria-label="Search the queue">
+</div>
+<p class="sub" data-draw="qcount">—</p>
+<div class="vc-cols" aria-hidden="true"><span>Pri</span><span>CVE</span><span>Vulnerability</span><span class="r">CVSS</span><span>Exploitation</span><span>Confidence</span><span>Recommended action</span></div>
+<div class="vc-ql" id="queue" data-draw="queue"><p class="vc-load">&gt; loading feeds…</p></div>
+<button class="vc-more" id="vc-more" hidden>Show 40 more</button>
+</section>
+<style>
+.vc-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:18px}
+.vc-vr{display:grid;grid-template-columns:minmax(0,9em) 1fr auto;gap:7px 10px;align-items:center;font-size:12.5px;margin-top:14px}
+.vc-vr .b{height:12px;background:var(--gd);position:relative;overflow:hidden;box-shadow:0 0 10px rgba(57,255,136,.3)}
+.vc-vr .b i{position:absolute;left:0;top:0;bottom:0;background:var(--r);box-shadow:0 0 10px var(--r)}
+.vc-vr .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-vr b{color:var(--g)}
+.vc-tw{overflow-x:auto}
+.vc-t{width:100%;border-collapse:collapse;font-size:12.5px}
+.vc-t th{text-align:left;font-weight:600;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:8px;border-bottom:1px solid var(--ln);white-space:nowrap}
+.vc-t td{padding:9px 8px;border-bottom:1px solid rgba(57,255,136,.08);vertical-align:top}
+.vc details>summary{cursor:pointer;color:var(--c)}
+.vc-foot{color:var(--dim);font-size:11.5px;text-align:center;padding-top:6px}
+</style>
+<div class="vc-two">
+<section class="vc-card" id="kev-weeks">
+<h2>Confirmed exploitation per week</h2>
+<p class="sub">CISA KEV additions, last 26 weeks; red is known ransomware use</p>
+<div class="vc-fig tall" data-draw="kevweeks"></div>
+<div class="vc-leg"><span><i style="background:var(--r);color:var(--r)"></i>Ransomware use</span><span><i style="background:var(--gd);color:var(--gd)"></i>Other exploitation</span></div>
+</section>
+<section class="vc-card" id="kev-vendors">
+<h2>Most-exploited vendors, 12 months</h2>
+<p class="sub">CISA KEV additions by vendor; red share is known ransomware use</p>
+<div data-draw="kevvendors"></div>
+</section>
+</div>
+<section class="vc-card" id="feeds" style="--k:var(--g)">
+<h2>Sources and validation</h2>
+<p class="sub">Only official, machine-readable public feeds are ingested. Each record is matched against the CVE Program’s official list before it is ranked. Refreshed automatically every 3 hours by GitHub Actions.</p>
+<div class="vc-tw">
+<table class="vc-t">
+<thead><tr><th>Source</th><th>Authority</th><th class="r">Records</th><th>Source updated</th><th class="r">In view</th><th class="r">Check pass rate</th><th>Check applied</th></tr></thead>
+<tbody data-draw="health"></tbody>
+</table>
+</div>
+<details style="margin-top:14px"><summary>How records are validated, prioritised and grouped</summary>
+<div class="vc-dg" style="margin-top:10px">
+<div><h3>Authenticity and accuracy checks</h3><ul class="vc-ck"><li>Record exists in the official CVE List and is PUBLISHED; rejected or reserved IDs are dropped</li><li>Assigned by a named CVE Numbering Authority</li><li>Independently triaged by CISA (Vulnrichment SSVC)</li><li>Vendor advisory or patch is referenced</li><li>CNA and CISA CVSS scores agree within 1.0, where both exist</li><li>For KEV entries, CISA’s vendor matches the CVE record</li></ul><p class="sub">Confidence is the share of applicable checks passed.</p></div>
+<div><h3>Priority</h3><dl class="vc-kv"><dt>P1 Patch now</dt><dd>In CISA KEV, or CISA SSVC says exploitation is active</dd><dt>P2 This week</dt><dd>Public proof of concept and CVSS 7+; CVSS 9+ and automatable; or EPSS ≥ 10% and CVSS 7+</dd><dt>P3 Plan</dt><dd>CVSS 7+ with no exploitation signal</dd><dt>P4 Monitor</dt><dd>Everything else kept in view</dd></dl><p class="sub">Medium and low new CVEs are screened out unless exploited, EPSS ≥ 10%, or from a watch-list vendor (pipeline/watchlist.txt). Platform comes from the affected vendor and product, then from the assigning CNA. On the radar, each blip is a P1 (red) or P2 (amber) vulnerability; the closer to the inner ring, the higher its CVSS.</p></div>
+</div>
+</details>
+</section>
+<p class="vc-foot">Data: CISA Known Exploited Vulnerabilities, CVE Program (cvelistV5) with CISA Vulnrichment, FIRST EPSS. Informational only; verify against vendor advisories before acting.</p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script>
+{
+/* ---- tiny runtime: loads data/*.json, computes derived views, runs drawings ---- */
+const D={};const draws={};const calcs=[];
+const dash={data:(id)=>D[id]||{status:'loading',data:[]},draw:(n,f)=>{if(f===undefined){run(n);return;}draws[n]=f;},calc:(id,o)=>calcs.push([id,o])};
+function run(n){const f=draws[n];if(!f)return;document.querySelectorAll('[data-draw="'+n+'"]').forEach(el=>{try{if(typeof f==='function')f(el);else{if(!el._m)el._m=f.mount(el);if(f.update)f.update(el,el._m);}}catch(e){console.error('draw '+n,e);}});}
+const runAll=()=>Object.keys(draws).forEach(run);
+
+const iso=(d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const isW=(r)=>r.watchlist===true||r.watchlist==='true';
+const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+const fail=(el,r,msg)=>{el.replaceChildren();if(r.status==='error'&&msg)el.append(mk('p','vc-err',msg));else if(r.status==='loading')el.append(mk('p','vc-load','> loading…'));};
+const dfmt=(s)=>s?d3.utcFormat('%b %-d, %Y')(new Date(s.length===10?s+'T00:00:00Z':s)):'—';
+const fdt=d3.timeFormat('%b %-d, %-I:%M %p');
+const pctf=(v)=>v==null||v===''?'—':(v*100<1?(v*100).toFixed(2):(v*100).toFixed(0))+'%';
+const hash=(s)=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0)/4294967295;};
+
+dash.calc('kpis',{inputs:['vulns','intake'],fn:(vulns,intake)=>{const now=new Date();const td=iso(now),t7=iso(new Date(now.getTime()+7*864e5));const kev=vulns.filter(r=>r.feed==='CISA KEV');const hi=vulns.filter(r=>r.priority==='P1'||r.priority==='P2');return [{p1:vulns.filter(r=>r.priority==='P1').length,p2:vulns.filter(r=>r.priority==='P2').length,ransom:vulns.filter(r=>r.priority==='P1'&&r.ransomware==='Known').length,overdue:kev.filter(r=>r.kev_due&&r.kev_due<td).length,due7:kev.filter(r=>r.kev_due>=td&&r.kev_due<=t7).length,new72:d3.sum(intake,r=>+r.total),crit72:d3.sum(intake,r=>+r.critical),watch:vulns.filter(r=>isW(r)&&r.priority!=='P4').length,epss:vulns.filter(r=>(+r.epss||0)>=0.1).length,conf:Math.round(d3.mean(hi,r=>+r.confidence)||0)}];}});
+dash.calc('platforms',{inputs:['vulns'],fn:(vulns)=>{const m=new Map();for(const r of vulns){const k=r.platform||'Other vendors';const e=m.get(k)||{platform:k,p1:0,p2:0,p3:0,p4:0,total:0};e[String(r.priority).toLowerCase()]++;e.total++;m.set(k,e);}return [...m.values()].sort((a,b)=>b.p1-a.p1||b.p2-a.p2||b.total-a.total);}});
+dash.calc('kev_weeks',{inputs:['kev_catalog'],fn:(kev)=>{const now=new Date();const start=d3.utcMonday.floor(d3.utcWeek.offset(now,-25));const weeks=d3.utcMonday.range(start,d3.utcDay.offset(now,1));const m=new Map(weeks.map(w=>[+w,{week:w.toISOString().slice(0,10),added:0,ransomware:0}]));for(const r of kev){const w=+d3.utcMonday.floor(new Date(r.added+'T00:00:00Z'));const e=m.get(w);if(e){e.added++;if(r.ransomware==='Known')e.ransomware++;}}return [...m.values()];}});
+dash.calc('kev_vendors',{inputs:['kev_catalog'],fn:(kev)=>{const cut=new Date(Date.now()-365*864e5).toISOString().slice(0,10);const m=new Map();for(const r of kev){if(r.added<cut)continue;const e=m.get(r.vendor)||{vendor:r.vendor,added:0,ransomware:0};e.added++;if(r.ransomware==='Known')e.ransomware++;m.set(r.vendor,e);}return [...m.values()].sort((a,b)=>b.added-a.added).slice(0,10);}});
+
+['p1','overdue','new72','ransom','due7','p2','epss','crit72','watch','conf'].forEach(k=>dash.draw('k-'+k,(el)=>{const r=dash.data('kpis');el.textContent=r.status==='ok'&&r.data&&r.data[0]?d3.format(',')(r.data[0][k]):'—';}));
+
+dash.draw('rain',{mount:(el)=>{const cv=document.createElement('canvas');el.append(cv);const ctx=cv.getContext('2d');const glyphs='0123456789ABCDEF<>/{}[]#$%*=+CVE';const fs=15;let cols=[],w=0,h=0,raf=0,last=0;const still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;const size=()=>{const W=el.clientWidth,H=el.clientHeight;if(!W||!H||(W===w&&H===h))return;w=W;h=H;const dpr=Math.min(2,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);cols=Array.from({length:Math.ceil(W/fs)},()=>Math.random()*H/fs);ctx.fillStyle='#020806';ctx.fillRect(0,0,W,H);};const step=()=>{size();if(!w)return;ctx.fillStyle='rgba(2,8,6,0.10)';ctx.fillRect(0,0,w,h);ctx.font=fs+'px JetBrains Mono, monospace';for(let i=0;i<cols.length;i++){const y=cols[i]*fs;ctx.fillStyle=Math.random()<0.04?'#e8fff1':(i%7===0?'#3ee0ff':'#39ff88');ctx.fillText(glyphs[(Math.random()*glyphs.length)|0],i*fs,y);if(y>h&&Math.random()>0.972)cols[i]=0;cols[i]+=1;}};const loop=(t)=>{raf=requestAnimationFrame(loop);if(document.hidden||t-last<60)return;last=t;step();};if(still){size();for(let k=0;k<140;k++)step();}else raf=requestAnimationFrame(loop);return {size};},update:(el,made)=>{if(made&&made.size)made.size();}});
+
+const S={pri:'all',feed:'all',plat:'',watch:false,q:'',limit:40,open:new Set()};
+const list=()=>{const r=dash.data('vulns');if(r.status!=='ok')return null;const q=S.q.trim().toLowerCase();return r.data.filter(d=>(S.pri==='all'||d.priority===S.pri)&&(S.feed==='all'||d.feed===S.feed)&&(!S.plat||d.platform===S.plat)&&(!S.watch||isW(d))&&(!q||(d.cve+' '+d.title+' '+d.vendor+' '+d.product+' '+d.cwe+' '+d.platform).toLowerCase().includes(q)));};
+const redraw=()=>{document.querySelectorAll('.vc-chip[data-pri]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pri===S.pri)));document.querySelectorAll('.vc-chip[data-feed]').forEach(b=>b.setAttribute('aria-pressed',String(S.feed===b.dataset.feed)));document.querySelectorAll('.vc-chip[data-watch]').forEach(b=>b.setAttribute('aria-pressed',String(S.watch)));document.querySelectorAll('#vc-plat').forEach(s=>{s.value=S.plat;});document.querySelectorAll('#vc-q').forEach(i=>{i.value=S.q;});dash.draw('queue');dash.draw('qcount');dash.draw('blast');};
+const toQueue=()=>{const q=document.getElementById('queue-card');if(q)q.scrollIntoView({behavior:'smooth',block:'start'});};
+
+dash.draw('ring',(el)=>{const r=dash.data('vulns');const pl=dash.data('platforms');if(r.status!=='ok'||pl.status!=='ok'||!pl.data){fail(el,r.status!=='ok'?r:pl,'Feed failed to load.');return;}el.replaceChildren();const Z=300,R=150,cx=150,cy=150;const tot={p1:d3.sum(pl.data,d=>d.p1),p2:d3.sum(pl.data,d=>d.p2),p3:d3.sum(pl.data,d=>d.p3),p4:d3.sum(pl.data,d=>d.p4)};const all=(tot.p1+tot.p2+tot.p3+tot.p4)||1;el.append(mk('div','vc-sweep'));const svg=d3.select(el).append('svg').attr('viewBox','0 0 '+Z+' '+Z).attr('role','img').attr('aria-label','Threat radar: '+tot.p1+' P1 and '+tot.p2+' P2 vulnerabilities plotted by severity');[0.28,0.52,0.74].forEach(f=>svg.append('circle').attr('class','vc-rg').attr('cx',cx).attr('cy',cy).attr('r',R*f));svg.append('line').attr('class','vc-rg').attr('x1',cx-R*0.74).attr('x2',cx+R*0.74).attr('y1',cy).attr('y2',cy);svg.append('line').attr('class','vc-rg').attr('y1',cy-R*0.74).attr('y2',cy+R*0.74).attr('x1',cx).attr('x2',cx);svg.append('g').selectAll('line').data(d3.range(90)).join('line').attr('class','vc-tk').attr('x1',d=>cx+Math.cos(d/90*2*Math.PI)*R*0.95).attr('y1',d=>cy+Math.sin(d/90*2*Math.PI)*R*0.95).attr('x2',d=>cx+Math.cos(d/90*2*Math.PI)*R*(d%5?0.97:1)).attr('y2',d=>cy+Math.sin(d/90*2*Math.PI)*R*(d%5?0.97:1));const arc=d3.arc();[['p4','var(--g)',0.92],['p3','var(--c)',0.87],['p2','var(--a)',0.82],['p1','var(--r)',0.77]].forEach(([k,c,f])=>{svg.append('path').attr('transform','translate('+cx+','+cy+')').attr('d',arc({innerRadius:R*f-2.5,outerRadius:R*f+1,startAngle:0,endAngle:2*Math.PI*Math.max(0.004,tot[k]/all)})).attr('class','vc-arc').style('fill',c).style('color',c);});const pos=(d)=>{const a=hash(d.cve)*2*Math.PI,t=Math.max(0,Math.min(1,(10-(+d.cvss||6))/4)),rr=R*(0.30+0.40*t+0.05*(hash(d.cve+'r')-0.5));return [cx+Math.cos(a)*rr,cy+Math.sin(a)*rr];};const bl=r.data.filter(d=>d.priority==='P1'||d.priority==='P2');const tip=mk('div','vc-tip');tip.hidden=true;el.append(tip);svg.append('g').selectAll('circle').data(bl).join('circle').attr('class',d=>'vc-bp '+d.priority).attr('cx',d=>pos(d)[0]).attr('cy',d=>pos(d)[1]).attr('r',d=>d.priority==='P1'?3.6:2.2).style('fill',d=>d.priority==='P1'?'var(--r)':'var(--a)').style('color',d=>d.priority==='P1'?'var(--r)':'var(--a)').on('pointerenter',(e,d)=>{tip.replaceChildren(mk('b','',d.cve+'  '+d.priority),mk('div','',d.title),mk('div','',(d.cvss==null||d.cvss===''?'CVSS —':'CVSS '+(+d.cvss).toFixed(1))+' · '+(d.platform||'')));tip.hidden=false;const [px,py]=d3.pointer(e,el);tip.style.left=Math.max(0,Math.min(el.clientWidth-200,px+10))+'px';tip.style.top=Math.max(0,py+10)+'px';}).on('pointerleave',()=>{tip.hidden=true;}).on('click',(e,d)=>{S.q=d.cve;S.pri='all';S.feed='all';S.plat='';S.watch=false;S.open.add(d.cve);redraw();toQueue();});svg.append('text').attr('class','vc-cn').attr('x',cx).attr('y',cy+8).attr('text-anchor','middle').text(d3.format(',')(tot.p1));svg.append('text').attr('class','vc-cl').attr('x',cx).attr('y',cy+28).attr('text-anchor','middle').text('P1 ACTIVE');});
+
+dash.draw('ticker',(el)=>{const r=dash.data('vulns');if(r.status!=='ok'){fail(el,r,'');return;}if(el._done===r.data)return;el._done=r.data;el.replaceChildren();const p1=r.data.filter(d=>d.priority==='P1').sort((a,b)=>String(b.kev_added).localeCompare(String(a.kev_added))).slice(0,30);if(!p1.length)return;const tr=mk('div','vc-tr');const add=()=>{for(const d of p1){const s=mk('span','vc-ti');s.append(mk('b','',d.cve),document.createTextNode([d.vendor,d.product].filter(Boolean).join(' ')+(d.kev_due?'  ·  CISA due '+dfmt(d.kev_due):'')));tr.append(s);}};add();add();tr.style.animationDuration=Math.max(40,p1.length*6)+'s';el.append(tr);});
+
+dash.draw('blast',(el)=>{const r=dash.data('platforms');if(r.status!=='ok'||!r.data){fail(el,r,'The vulnerability feed failed to load.');return;}el.replaceChildren();const hd=mk('div','vc-br hd');hd.append(mk('span','','Platform'),mk('span','r','P1'),mk('span','r','P2'),mk('span','r','P3'),mk('span','r','P4'),mk('span','r t','Total'));el.append(hd);const mx={p1:d3.max(r.data,d=>d.p1)||1,p2:d3.max(r.data,d=>d.p2)||1,p3:d3.max(r.data,d=>d.p3)||1,p4:d3.max(r.data,d=>d.p4)||1};const col={p1:'#ff2e55',p2:'#ffb020',p3:'#3ee0ff',p4:'#39ff88'};for(const d of r.data){const b=mk('button','vc-br');b.type='button';b.setAttribute('aria-pressed',String(S.plat===d.platform));b.append(mk('span','nm',d.platform));for(const k of ['p1','p2','p3','p4']){const v=+d[k];const c=mk('span','c'+(v?'':' z'),d3.format(',')(v));if(v){const pct=Math.round(10+75*Math.sqrt(v/mx[k]));c.style.background='color-mix(in srgb, '+col[k]+' '+pct+'%, transparent)';c.style.borderColor=col[k];if(pct>45){c.style.color='#021008';c.style.fontWeight='700';c.style.boxShadow='0 0 14px '+col[k];}else c.style.color=col[k];}b.append(c);}b.append(mk('span','t',d3.format(',')(+d.total)));b.addEventListener('click',()=>{S.plat=S.plat===d.platform?'':d.platform;S.limit=40;redraw();if(S.plat)toQueue();});el.append(b);}});
+
+const C={critical:'var(--r)',high:'var(--a)',medium_low:'var(--gd)',unscored:'var(--un)'};
+dash.draw('pulse',(el)=>{const r=dash.data('intake');if(r.status!=='ok'){fail(el,r,'The intake feed failed to load.');return;}el.replaceChildren();if(!r.data.length){el.append(mk('p','sub','No new records in the window.'));return;}
+const rows=r.data.map(d=>({t:new Date(d.hour),critical:+d.critical,high:+d.high,medium_low:+d.medium_low,unscored:+d.unscored,total:+d.total}));const by=new Map(rows.map(d=>[+d.t,d]));const hrs=d3.timeHour.range(d3.min(rows,d=>d.t),d3.timeHour.offset(d3.max(rows,d=>d.t),1));const full=hrs.map(h=>by.get(+h)||{t:h,critical:0,high:0,medium_low:0,unscored:0,total:0});
+const W=el.clientWidth,H=220,m={t:10,r:8,b:24,l:36};const narrow=W<520;const x=d3.scaleBand().domain(full.map(d=>+d.t)).range([m.l,W-m.r]).paddingInner(0.22);const y=d3.scaleLinear().domain([0,d3.max(full,d=>d.total)||1]).nice().range([H-m.b,m.t]);
+const svg=d3.select(el).append('svg').attr('width',W).attr('height',H).attr('role','img').attr('aria-label','New CVE records per hour over the last 72 hours, stacked by severity');
+svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('class','vc-gl').attr('x1',m.l).attr('x2',W-m.r).attr('y1',d=>y(d)).attr('y2',d=>y(d));
+svg.append('g').attr('class','vc-ax').selectAll('text').data(y.ticks(4)).join('text').attr('x',m.l-6).attr('y',d=>y(d)+4).attr('text-anchor','end').text(d=>d3.format('~s')(d));
+const st=d3.stack().keys(['critical','high','medium_low','unscored'])(full);
+svg.append('g').attr('class','vc-stk').selectAll('g').data(st).join('g').style('fill',s=>C[s.key]).selectAll('rect').data(s=>s).join('rect').attr('x',d=>x(+d.data.t)).attr('width',x.bandwidth()).attr('y',d=>y(d[1])).attr('height',d=>Math.max(0,y(d[0])-y(d[1])));
+const tk=full.filter(d=>d.t.getHours()===0||(!narrow&&d.t.getHours()===12));const tf=d3.timeFormat(narrow?'%a':'%a %-I%p');
+svg.append('g').attr('class','vc-ax').selectAll('text').data(tk).join('text').attr('x',d=>Math.min(W-m.r-24,Math.max(m.l+24,x(+d.t)+x.bandwidth()/2))).attr('y',H-6).attr('text-anchor','middle').text(d=>tf(d.t).toUpperCase());
+const tip=mk('div','vc-tip');tip.hidden=true;el.append(tip);const hf=d3.timeFormat('%a %b %-d, %-I %p');
+svg.append('g').selectAll('rect').data(full).join('rect').attr('x',d=>x(+d.t)).attr('width',x.step()).attr('y',m.t).attr('height',H-m.b-m.t).style('fill','transparent').on('pointerenter pointermove',(e,d)=>{tip.replaceChildren(mk('b','',hf(d.t)),mk('div','',d.total+' new records'),mk('div','',d.critical+' critical · '+d.high+' high'),mk('div','',d.medium_low+' medium/low · '+d.unscored+' unscored'));tip.hidden=false;const [px]=d3.pointer(e,el);tip.style.left=Math.max(0,Math.min(W-180,px+12))+'px';tip.style.top='4px';}).on('pointerleave',()=>{tip.hidden=true;});});
+
+const EX={active:'EXPLOITED',poc:'Proof of concept',none:'None reported',unknown:'Not triaged'};
+const CK=[['chk_in_cve_list','In the official CVE List'],['chk_published','Record PUBLISHED, not rejected'],['chk_named_cna','Assigned by a named CNA'],['chk_cisa_enriched','Triaged by CISA (SSVC)'],['chk_vendor_ref','Vendor advisory or patch referenced'],['chk_score_agrees','CNA and CISA scores agree (±1.0)'],['chk_kev_matches','KEV vendor matches CVE record']];
+const link=(u,t)=>{if(!/^https?:/.test(u||''))return mk('span','',t);const a=mk('a','',t);a.href=u;a.target='_blank';a.rel='noopener';return a;};
+const detail=(d)=>{const g=mk('div','vc-dg');const g1=mk('div');g1.append(mk('h3','','What it is'),mk('p','',d.summary||'—'));const lk=mk('p','sub');lk.append(link(d.advisory,'Vendor advisory'),document.createTextNode(' · '),link('https://www.cve.org/CVERecord?id='+encodeURIComponent(d.cve),'CVE record'),document.createTextNode(' · '),link('https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(d.cve),'NVD'));g1.append(lk,mk('h3','','Recommended action'),mk('p','',d.action));const g2=mk('div');g2.append(mk('h3','','Validation: '+d.checks_passed+' of '+d.checks_total+' checks passed'));const ul=mk('ul','vc-ck');for(const [k,l] of CK){const st=d[k]||'n/a';ul.append(mk('li',st==='pass'?'pass':st==='fail'?'fail':'na',l+(st==='n/a'?' (not applicable)':'')));}g2.append(ul);const g3=mk('div');g3.append(mk('h3','','Facts'));const dl=mk('dl','vc-kv');const has=(v)=>v!=null&&v!=='';const kv=[['Platform',d.platform||'—'],['Weakness',d.cwe||'—'],['Assigned by',d.assigner||'—'],['Published',dfmt(d.published)],['CVSS',(has(d.cvss_cna)?'CNA '+d.cvss_cna:'CNA —')+(has(d.cvss_cisa)?' · CISA '+d.cvss_cisa:'')+(d.cvss_version?' (v'+d.cvss_version+')':'')],['EPSS',has(d.epss)?pctf(+d.epss)+' chance of exploitation in 30 days ('+Math.round(100*(+d.epss_pct||0))+'th pct)':'Not scored'],['Automatable',d.automatable],['Impact',d.impact],['Fixed in',d.fix_version||'See advisory']];if(d.kev_added)kv.push(['Added to KEV',dfmt(d.kev_added)],['CISA due',dfmt(d.kev_due)],['Ransomware use',d.ransomware]);for(const [k2,v2] of kv)dl.append(mk('dt','',k2),mk('dd','',String(v2)));g3.append(dl);g.append(g1,g2,g3);return g;};
+dash.draw('queue',(el)=>{const r=dash.data('vulns');const rows=list();const more=document.getElementById('vc-more');if(!rows){fail(el,r,'The vulnerability feed failed to load.');if(more)more.hidden=true;return;}el.replaceChildren();if(!rows.length)el.append(mk('p','sub','Nothing matches these filters.'));
+for(const d of rows.slice(0,S.limit)){const it=mk('details','vc-it '+d.priority);it.dataset.key=d.cve;const sm=mk('summary');const p=mk('span');p.append(mk('span','vc-pri '+d.priority,d.priority));const c=mk('span','vc-cve',d.cve);c.append(mk('br'),mk('span','vc-tag',d.feed==='CISA KEV'?'CISA KEV':'New CVE'));const t=mk('span','w');t.append(mk('div','',d.title),mk('div','vc-vp',[d.vendor,d.product].filter(Boolean).join(' · ')||'—'),mk('span','vc-tag',d.platform||'Other vendors'));if((+d.epss||0)>=0.01)t.append(mk('span','vc-tag ep','EPSS '+pctf(+d.epss)));if(isW(d))t.append(mk('span','vc-tag','Watch list'));const s=mk('span','r',d.cvss==null||d.cvss===''?'—':(+d.cvss).toFixed(1));s.append(mk('div','sub',d.severity));const x=mk('span','vc-ex '+d.exploitation,EX[d.exploitation]||d.exploitation);const mm=mk('span','vc-m'+(+d.confidence<70?' lo':''));const bar=mk('span');const bi=mk('i');bi.style.width=(+d.confidence)+'%';bar.append(bi);mm.append(bar,mk('b','num',d.confidence+'%'));const a=mk('span','vc-act w',d.action);sm.append(p,c,t,s,x,mm,a);it.append(sm);if(S.open.has(d.cve)){it.open=true;it.append(detail(d));}it.addEventListener('toggle',()=>{if(it.open){S.open.add(d.cve);if(it.children.length<2)it.append(detail(d));}else S.open.delete(d.cve);});el.append(it);}
+if(more)more.hidden=rows.length<=S.limit;});
+dash.draw('qcount',(el)=>{const rows=list();el.textContent=rows?('> '+Math.min(S.limit,rows.length).toLocaleString()+' of '+rows.length.toLocaleString()+' matching vulnerabilities'+(S.plat?' on '+S.plat:'')+(S.q?' for “'+S.q+'”':'')):'—';});
+document.querySelectorAll('.vc-chip[data-pri]').forEach(b=>b.addEventListener('click',()=>{S.pri=b.dataset.pri;S.limit=40;redraw();}));
+document.querySelectorAll('.vc-chip[data-feed]').forEach(b=>b.addEventListener('click',()=>{S.feed=S.feed===b.dataset.feed?'all':b.dataset.feed;S.limit=40;redraw();}));
+document.querySelectorAll('.vc-chip[data-watch]').forEach(b=>b.addEventListener('click',()=>{S.watch=!S.watch;S.limit=40;redraw();}));
+document.querySelectorAll('#vc-plat').forEach(s=>s.addEventListener('change',()=>{S.plat=s.value;S.limit=40;redraw();}));
+document.querySelectorAll('#vc-q').forEach(i=>i.addEventListener('input',()=>{S.q=i.value;S.limit=40;dash.draw('queue');dash.draw('qcount');}));
+document.querySelectorAll('#vc-more').forEach(b=>b.addEventListener('click',()=>{S.limit+=40;dash.draw('queue');dash.draw('qcount');}));
+
+dash.draw('kevweeks',(el)=>{const r=dash.data('kev_weeks');if(r.status!=='ok'||!r.data){fail(el,r,'The KEV catalog failed to load.');return;}el.replaceChildren();const rows=r.data.map(d=>({w:new Date(d.week+'T00:00:00Z'),a:+d.added,k:+d.ransomware}));const W=el.clientWidth,H=240,m={t:10,r:8,b:24,l:30};const x=d3.scaleBand().domain(rows.map(d=>+d.w)).range([m.l,W-m.r]).paddingInner(0.25);const y=d3.scaleLinear().domain([0,d3.max(rows,d=>d.a)||1]).nice().range([H-m.b,m.t]);const svg=d3.select(el).append('svg').attr('width',W).attr('height',H).attr('role','img').attr('aria-label','CISA KEV additions per week for the last 26 weeks');svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('class','vc-gl').attr('x1',m.l).attr('x2',W-m.r).attr('y1',d=>y(d)).attr('y2',d=>y(d));svg.append('g').attr('class','vc-ax').selectAll('text').data(y.ticks(4)).join('text').attr('x',m.l-6).attr('y',d=>y(d)+4).attr('text-anchor','end').text(d=>d);const gg=svg.append('g').attr('class','vc-stk');gg.append('g').selectAll('rect').data(rows).join('rect').attr('x',d=>x(+d.w)).attr('width',x.bandwidth()).attr('y',d=>y(d.a)).attr('height',d=>y(0)-y(d.a)).style('fill','var(--gd)');gg.append('g').selectAll('rect').data(rows).join('rect').attr('x',d=>x(+d.w)).attr('width',x.bandwidth()).attr('y',d=>y(d.k)).attr('height',d=>y(0)-y(d.k)).style('fill','var(--r)');const mf=d3.utcFormat('%b');const tk=rows.filter((d,i)=>i>0&&d.w.getUTCMonth()!==rows[i-1].w.getUTCMonth());svg.append('g').attr('class','vc-ax').selectAll('text').data(tk).join('text').attr('x',d=>x(+d.w)).attr('y',H-6).text(d=>mf(d.w).toUpperCase());const tip=mk('div','vc-tip');tip.hidden=true;el.append(tip);const wf=d3.utcFormat('Week of %b %-d');svg.append('g').selectAll('rect').data(rows).join('rect').attr('x',d=>x(+d.w)).attr('width',x.step()).attr('y',m.t).attr('height',H-m.b-m.t).style('fill','transparent').on('pointerenter pointermove',(e,d)=>{tip.replaceChildren(mk('b','',wf(d.w)),mk('div','',d.a+' added to KEV'),mk('div','',d.k+' with known ransomware use'));tip.hidden=false;const [px]=d3.pointer(e,el);tip.style.left=Math.max(0,Math.min(W-170,px+12))+'px';tip.style.top='4px';}).on('pointerleave',()=>{tip.hidden=true;});});
+dash.draw('kevvendors',(el)=>{const r=dash.data('kev_vendors');if(r.status!=='ok'||!r.data){fail(el,r,'The KEV catalog failed to load.');return;}el.replaceChildren();const mx=d3.max(r.data,d=>+d.added)||1;const g=mk('div','vc-vr');for(const d of r.data){const b=mk('div','b');b.style.width=(100*d.added/mx)+'%';const i=mk('i');i.style.width=(100*d.ransomware/Math.max(1,d.added))+'%';b.append(i);const n=mk('span','n',d.vendor);n.title=d.vendor;const bw=mk('div');bw.append(b);g.append(n,bw,mk('b','num',String(d.added)));}el.append(g);});
+dash.draw('health',(el)=>{const r=dash.data('feed_health');el.replaceChildren();if(r.status!=='ok'){if(r.status==='error'){const tr=mk('tr');const td=mk('td','vc-err','Feed status failed to load.');td.colSpan=7;tr.append(td);el.append(tr);}return;}for(const d of r.data){const tr=mk('tr');const s=mk('td');s.append(link(d.url,d.source));tr.append(s,mk('td','',d.authority),mk('td','r',d3.format(',')(+d.records)),mk('td','',d.source_updated?fdt(new Date(d.source_updated)):'—'),mk('td','r',d3.format(',')(+d.in_view)),mk('td','r',d.validated_pct+'%'),mk('td','',d.check));el.append(tr);}});
+
+/* ---- sync clock: refresh runs at :17 past every 3rd UTC hour ---- */
+let generated=null;
+const nextRun=(from)=>{const t=new Date(from);t.setUTCMinutes(17,0,0);while(t<=from||t.getUTCHours()%3!==0)t.setUTCHours(t.getUTCHours()+1);return t;};
+const clock=()=>{const now=new Date();const s=document.getElementById('vc-synced'),n=document.getElementById('vc-next'),st=document.getElementById('vc-status');if(!generated)return;s.textContent=fdt(generated);const nx=nextRun(now);const mins=Math.max(0,Math.round((nx-now)/60000));n.textContent=(mins>=60?Math.floor(mins/60)+'h ':'')+(mins%60)+'m';const age=(now-generated)/3600000;const stale=age>6;document.querySelector('.vc').classList.toggle('vc-stale',stale);st.textContent=stale?'FEED STALE // LAST SYNC '+Math.round(age)+'H AGO':'GLOBAL THREAT FEED // LIVE';};
+
+/* ---- load ---- */
+const files=['vulns','kev_catalog','intake','feed_health'];
+let rt=0;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(runAll,150);});
+async function load(){
+  runAll();
+  await Promise.all(files.map(async f=>{try{const res=await fetch('data/'+f+'.json',{cache:'no-cache'});if(!res.ok)throw new Error(res.status);const j=await res.json();D[f]={status:'ok',data:j.rows||[]};if(f==='vulns'&&j.generated)generated=new Date(j.generated);}catch(e){D[f]={status:'error',data:[],message:String(e)};}}));
+  for(const [id,o] of calcs){const ins=o.inputs.map(i=>D[i]);if(ins.some(x=>x.status!=='ok')){D[id]={status:'error',data:null};continue;}try{D[id]={status:'ok',data:o.fn(...ins.map(x=>x.data))};}catch(e){D[id]={status:'error',data:null};console.error(id,e);}}
+  runAll();clock();
+}
+load();setInterval(clock,30000);
+/* pick up a new deploy without a manual reload */
+setInterval(async()=>{try{const res=await fetch('data/feed_health.json',{cache:'no-cache'});const j=await res.json();if(j.generated&&generated&&new Date(j.generated)>generated)load();}catch(e){}},10*60000);
+}
+</script>
+</body>
+</html>

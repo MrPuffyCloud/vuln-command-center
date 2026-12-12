@@ -1,0 +1,17 @@
+# Watch list: one vendor or product keyword per line (case-insensitive substring match
+# against the affected vendor and product). Medium/low CVEs from these stay in view,
+# and the dashboard's "My watch list" filter shows them.
+# This repo is public, so keep this list generic if you don't want to reveal your stack.
+microsoft
+linux
+red hat
+apache
+openssl
+nginx
+postgres
+kubernetes
+vmware
+cisco
+fortinet
+palo alto
+citrix

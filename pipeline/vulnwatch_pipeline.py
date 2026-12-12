@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Vulnerability command center ingest + validation pipeline.
+
+Sources (official, machine-readable):
+  * CISA Known Exploited Vulnerabilities catalog  - github.com/cisagov/kev-data (CISA's own mirror)
+  * CVE Program official CVE List (CVE JSON 5)      - github.com/CVEProject/cvelistV5
+      - CNA container: the vendor/researcher-assigned record
+      - CISA ADP container (Vulnrichment): independent SSVC + CVSS enrichment
+Outputs (into OUT dir):
+  vulns.json        one row per CVE: new CVE records (last WINDOW_H hours) + KEV adds (last KEV_DAYS days)
+  kev_catalog.json  full KEV catalog, slim columns (trend + vendor views)
+  feed_health.json  one row per source: records, freshness, validation pass rates
+  intake.json       new CVE records per hour by severity (before screening)
+Optional enrichment (fail-soft; skipped if the host is unreachable):
+  * FIRST EPSS - probability of exploitation in the next 30 days (api.first.org)
+Watch list: one vendor/product keyword per line in watchlist.txt next to this script
+(or the WATCHLIST_FILE env var). Lines starting with # are ignored.
+Each file is {"generated": <UTC ISO time>, "rows": [...]}.
+"""
+import json, os, re, sys, time, datetime as dt, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
+DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
+RAW = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/{y}/{b}xxx/{id}.json"
+WINDOW_H = int(os.environ.get("WINDOW_H", 72))
+KEV_DAYS = int(os.environ.get("KEV_DAYS", 30))
+OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
+EPSS_API = "https://api.first.org/data/v1/epss?cve={ids}"
+
+def load_watch():
+    f = os.environ.get("WATCHLIST_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchlist.txt")
+    try:
+        return [l.strip().lower() for l in open(f) if l.strip() and not l.strip().startswith("#")]
+    except OSError:
+        return ["microsoft", "linux", "red hat", "apache", "openssl", "cisco", "fortinet", "palo alto", "vmware"]
+
+WATCH = load_watch()
+
+CWE_FIX = {
+    "CWE-79": "Upgrade; meanwhile enforce output encoding/CSP and WAF XSS rules.",
+    "CWE-89": "Upgrade; meanwhile apply WAF SQLi rules and restrict DB account privileges.",
+    "CWE-22": "Upgrade; meanwhile block traversal sequences at the proxy/WAF and restrict file-system permissions.",
+    "CWE-78": "Upgrade; meanwhile restrict access to the affected interface and monitor for spawned shells.",
+    "CWE-77": "Upgrade; meanwhile restrict access to the affected interface and monitor for spawned processes.",
+    "CWE-94": "Upgrade; meanwhile restrict network exposure of the component and monitor for code execution.",
+    "CWE-287": "Upgrade; meanwhile remove management interfaces from the internet and enforce MFA/IP allow-lists.",
+    "CWE-306": "Upgrade; meanwhile remove the interface from untrusted networks and require authentication at a proxy.",
+    "CWE-862": "Upgrade; meanwhile restrict access to the affected endpoints and review access logs.",
+    "CWE-863": "Upgrade; meanwhile restrict access to the affected endpoints and review access logs.",
+    "CWE-502": "Upgrade; meanwhile block untrusted serialized input and restrict network exposure.",
+    "CWE-918": "Upgrade; meanwhile restrict egress from the host and block metadata endpoints (169.254.169.254).",
+    "CWE-434": "Upgrade; meanwhile restrict upload endpoints and block execution in upload directories.",
+    "CWE-787": "Upgrade; memory corruption - prioritise internet-facing and multi-user hosts.",
+    "CWE-416": "Upgrade; memory corruption - prioritise internet-facing and multi-user hosts.",
+    "CWE-120": "Upgrade; memory corruption - prioritise internet-facing and multi-user hosts.",
+    "CWE-352": "Upgrade; meanwhile enforce SameSite cookies and CSRF tokens at the proxy where possible.",
+    "CWE-798": "Upgrade and rotate any hard-coded or default credentials immediately.",
+    "CWE-200": "Upgrade; meanwhile restrict access and rotate any secrets that may have been exposed.",
+    "CWE-400": "Upgrade; meanwhile apply rate limits and resource quotas in front of the service.",
+}
+
+PLATFORMS = [  # (platform, vendor/product keywords, CNA short names) - first match wins
+    ("Browsers", ["chrome", "chromium", "firefox", "thunderbird", "safari", "webkit", "edge chromium"], ["Chrome", "mozilla"]),
+    ("Windows & Microsoft", ["microsoft", "windows"], ["microsoft"]),
+    ("Linux kernel", ["linux kernel"], ["Linux"]),
+    ("Linux distributions", ["red hat", "redhat", "canonical", "ubuntu", "debian", "suse", "opensuse", "almalinux",
+                             "rocky linux", "fedora", "amazon linux", "oracle linux", "gentoo", "alpine linux", "openshift"],
+     ["redhat", "redhat-cnalr", "canonical", "debian", "suse", "fedora", "openEuler", "OpenAnolis"]),
+    ("Apple", ["apple", "macos", "ios", "ipados"], ["apple"]),
+    ("Android & mobile", ["android", "samsung", "qualcomm", "mediatek", "unisoc", "xiaomi", "huawei"],
+     ["google_android", "qualcomm", "Samsung Mobile", "MediaTek", "Unisoc", "Xiaomi", "huawei"]),
+    ("Network & edge devices", ["cisco", "fortinet", "fortios", "palo alto", "juniper", "sonicwall", "ivanti", "netscaler",
+                                "citrix", "f5", "big-ip", "check point", "zyxel", "d-link", "tp-link", "netgear", "mikrotik",
+                                "ubiquiti", "sophos", "watchguard", "arista", "tenda", "totolink", "draytek", "hpe", "aruba",
+                                "session smart", "inhand", "adtran", "devolutions", "n able", "synology", "qnap", "router", "firewall", "vpn"],
+     ["cisco", "fortinet", "palo_alto", "juniper", "sonicwall", "ivanti", "NetScaler", "citrix", "f5", "checkpoint",
+      "Zyxel", "WatchGuard", "Arista", "synology", "qnap", "hpe", "Sophos", "TPLink"]),
+    ("Virtualization, cloud & containers", ["vmware", "esxi", "vcenter", "kubernetes", "docker", "containerd", "hashicorp",
+                                            "nutanix", "proxmox", "xen", "qemu", "openstack"], ["vmware", "kubernetes", "HashiCorp", "Docker", "XEN"]),
+    ("Industrial & OT", ["siemens", "schneider", "rockwell", "abb", "danfoss", "hitachi energy", "mitsubishi electric",
+                         "honeywell", "emerson", "yokogawa", "omron", "scada", "plc"],
+     ["siemens", "schneider", "Rockwell", "ABB", "Hitachi Energy", "Mitsubishi", "icscert", "Nozomi", "CERTVDE"]),
+    ("WordPress & web CMS", ["wordpress", "drupal", "joomla", "woocommerce", "elementor"], ["Wordfence", "Patchstack", "WPScan", "drupal", "Joomla"]),
+    ("Enterprise software", ["oracle", "sap", "ibm", "adobe", "atlassian", "salesforce", "servicenow", "hitachi", "dell",
+                             "hp ", "nvidia", "intel", "amd", "lenovo", "veeam", "solarwinds", "progress", "sitecore", "papercut", "openemr", "zimbra", "manageengine", "zoho"],
+     ["oracle", "sap", "ibm", "adobe", "atlassian", "Hitachi", "dell", "hp", "nvidia", "intel", "AMD", "lenovo", "Veeam", "SolarWinds", "Progress"]),
+    ("Open-source libraries", ["apache", "openssl", "nginx", "postgres", "mongodb", "node.js", "python", "golang", "rust",
+                               "npm", "pypi", "maven", "jenkins", "gitlab", "grafana"],
+     ["GitHub_M", "apache", "openssl", "PostgreSQL", "mongodb", "EEF", "CPANSec", "Go", "GitLab", "Grafana", "jenkins", "PSF"]),
+]
+
+def platform_of(vendor, product, assigner):
+    t = " " + norm(f"{vendor} {product}") + " "
+    for name, kws, cnas in PLATFORMS:
+        if any((" " + norm(k).strip() + " ") in t or (len(k) > 4 and norm(k).strip() in t) for k in kws):
+            return name
+    for name, kws, cnas in PLATFORMS:
+        if assigner in cnas:
+            return name
+    return "Other vendors"
+
+def get(url, tries=3):
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as r:
+                return json.loads(r.read())
+        except Exception:
+            if i == tries - 1:
+                return None
+            time.sleep(1 + i)
+
+def epss_for(ids):
+    """Return {cve: (score, percentile)} from FIRST EPSS; {} if unreachable."""
+    out, ids = {}, sorted(ids)
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
+        j = get(EPSS_API.format(ids=",".join(chunk)) + "&limit=100", tries=2)
+        if j is None:
+            if i == 0:
+                return {}
+            continue
+        for e in j.get("data", []) or []:
+            try:
+                out[e["cve"]] = (float(e["epss"]), float(e["percentile"]))
+            except (KeyError, ValueError, TypeError):
+                pass
+    return out
+
+def raw_url(cid):
+    _, y, n = cid.split("-")
+    return RAW.format(y=y, b=n[:-3] or "0", id=cid)
+
+def cvss_of(metrics):
+    best = None
+    for m in metrics or []:
+        for k in ("cvssV4_0", "cvssV3_1", "cvssV3_0"):
+            if k in m and isinstance(m[k], dict) and m[k].get("baseScore") is not None:
+                s = float(m[k]["baseScore"])
+                v = k.replace("cvssV", "").replace("_", ".")
+                if best is None or k == "cvssV3_1" and best[1] != "3.1":
+                    best = (s, v, m[k].get("vectorString", ""))
+    return best
+
+def sev(s):
+    if s is None: return "Unscored"
+    return "Critical" if s >= 9 else "High" if s >= 7 else "Medium" if s >= 4 else "Low"
+
+def norm(s):
+    return re.sub(r"[^a-z0-9 ]", " ", (s or "").lower())
+
+def parse(rec, kev=None):
+    meta = rec.get("cveMetadata", {})
+    cna = rec.get("containers", {}).get("cna", {})
+    adps = rec.get("containers", {}).get("adp", []) or []
+    cisa = next((a for a in adps if a.get("providerMetadata", {}).get("shortName") == "CISA-ADP"), None)
+    cid = meta.get("cveId")
+    title = cna.get("title") or ""
+    desc = next((d.get("value", "") for d in cna.get("descriptions", []) if d.get("lang", "").startswith("en")), "")
+    aff = cna.get("affected", []) or []
+    vendor = (aff[0].get("vendor") if aff else "") or ""
+    product = (aff[0].get("product") if aff else "") or ""
+    fixed = ""
+    for a in aff:
+        for v in a.get("versions", []) or []:
+            if v.get("status") == "affected" and v.get("lessThan") and v["lessThan"] not in ("*", "unspecified"):
+                fixed = v["lessThan"]
+        for v in a.get("versions", []) or []:
+            if v.get("status") == "unaffected" and v.get("version") and not fixed and v["version"] not in ("0", "*"):
+                fixed = v["version"]
+    cwe = ""
+    for p in cna.get("problemTypes", []) or []:
+        for d in p.get("descriptions", []) or []:
+            if d.get("cweId"): cwe = d["cweId"]; break
+    if not cwe and cisa:
+        for p in cisa.get("problemTypes", []) or []:
+            for d in p.get("descriptions", []) or []:
+                if d.get("cweId"): cwe = d["cweId"]; break
+    c_cna = cvss_of(cna.get("metrics"))
+    c_adp = cvss_of(cisa.get("metrics")) if cisa else None
+    ssvc = {}
+    if cisa:
+        for m in cisa.get("metrics", []) or []:
+            o = m.get("other", {})
+            if o.get("type") == "ssvc":
+                for opt in o.get("content", {}).get("options", []) or []:
+                    for k, v in opt.items(): ssvc[k.lower()] = str(v).lower()
+    refs = cna.get("references", []) or []
+    adv = ""
+    for r in refs:
+        t = r.get("tags", []) or []
+        if "vendor-advisory" in t or "patch" in t: adv = r.get("url", ""); break
+    vtok = [w for w in norm(vendor).split() if len(w) > 2]
+    if not adv:
+        for r in refs:
+            u = r.get("url", "").lower()
+            if any(w in u for w in vtok): adv = r.get("url", ""); break
+    if not adv and refs: adv = refs[0].get("url", "")
+    score = (c_cna or c_adp or (None,))[0]
+
+    # ---- validation (authenticity + accuracy) ----
+    checks = {
+        "chk_in_cve_list": True,  # record was retrieved from the official CVE List
+        "chk_published": meta.get("state") == "PUBLISHED",
+        "chk_named_cna": bool(meta.get("assignerShortName")),
+        "chk_cisa_enriched": cisa is not None,
+        "chk_vendor_ref": any(("vendor-advisory" in (r.get("tags") or []) or "patch" in (r.get("tags") or [])
+                               or any(w in r.get("url", "").lower() for w in vtok)) for r in refs),
+    }
+    if c_cna and c_adp:
+        checks["chk_score_agrees"] = abs(c_cna[0] - c_adp[0]) <= 1.0
+    if kev:
+        kv = set(w for w in norm(kev["vendorProject"]).split() if len(w) > 2)
+        cv = set(w for a in aff for w in norm(a.get("vendor", "") + " " + a.get("product", "")).split() if len(w) > 2)
+        checks["chk_kev_matches"] = bool(kv & cv) or not cv
+    conf = round(100 * sum(checks.values()) / len(checks))
+    if not checks["chk_published"]: conf = 0
+
+    # ---- prioritisation ----
+    expl = "active" if kev else ssvc.get("exploitation", "")
+    auto = ssvc.get("automatable", "")
+    s = score or 0
+    if kev or expl == "active": pr = "P1"
+    elif (expl == "poc" and s >= 7) or (s >= 9 and auto == "yes"): pr = "P2"
+    elif s >= 7: pr = "P3"
+    else: pr = "P4"
+    pscore = min(100, round(s * 6 + (40 if expl == "active" else 15 if expl == "poc" else 0)
+                            + (8 if auto == "yes" else 0) + (6 if ssvc.get("technical impact") == "total" else 0)))
+
+    # ---- remediation ----
+    if kev:
+        due = kev["dueDate"]
+        act = f"Actively exploited (CISA KEV). Patch or mitigate per vendor guidance by {due}"
+        if kev.get("knownRansomwareCampaignUse") == "Known": act += "; used in ransomware campaigns"
+        act += ". If no fix is available, isolate or discontinue the product."
+    else:
+        act = (f"Upgrade {product or 'the affected product'} to {fixed} or later." if fixed else
+               "Apply the vendor fix referenced in the advisory.")
+        tip = CWE_FIX.get(cwe, "").split("; ", 1)
+        if len(tip) == 2: act += " " + tip[1][0].upper() + tip[1][1:]
+        elif tip[0]: act += " " + tip[0].replace("Upgrade and ", "Also ")
+        if pr == "P1": act = "Exploitation reported (CISA SSVC). " + act
+    w = norm(f"{vendor} {product} {kev['vendorProject'] if kev else ''} {kev['product'] if kev else ''}")
+    row = {
+        "cve": cid,
+        "feed": "CISA KEV" if kev else "CVE List",
+        "title": (kev["vulnerabilityName"] if kev else title or desc[:110])[:140],
+        "summary": (kev["shortDescription"] if kev else desc)[:160],
+        "vendor": (kev["vendorProject"] if kev else vendor)[:60],
+        "product": (kev["product"] if kev else product)[:60],
+        "assigner": meta.get("assignerShortName", ""),
+        "published": (meta.get("datePublished") or "")[:19] + ("Z" if meta.get("datePublished") else ""),
+        "kev_added": kev["dateAdded"] if kev else "",
+        "kev_due": kev["dueDate"] if kev else "",
+        "ransomware": (kev or {}).get("knownRansomwareCampaignUse", ""),
+        "cvss": score,
+        "cvss_cna": c_cna[0] if c_cna else None,
+        "cvss_cisa": c_adp[0] if c_adp else None,
+        "cvss_version": (c_cna or c_adp or (None, ""))[1],
+        "severity": sev(score),
+        "cwe": cwe or ((kev or {}).get("cwes") or [""])[0],
+        "exploitation": expl or "unknown",
+        "automatable": auto or "unknown",
+        "impact": ssvc.get("technical impact", "unknown"),
+        "priority": pr,
+        "priority_score": pscore,
+        "confidence": conf,
+        "checks_passed": sum(checks.values()),
+        "checks_total": len(checks),
+        "watchlist": any(k in w for k in WATCH),
+        "platform": platform_of(kev["vendorProject"] if kev else vendor, kev["product"] if kev else product,
+                                meta.get("assignerShortName", "")),
+        "fix_version": fixed,
+        "action": act,
+        "advisory": adv,
+    }
+    for k in ("chk_in_cve_list", "chk_published", "chk_named_cna", "chk_cisa_enriched", "chk_vendor_ref",
+              "chk_score_agrees", "chk_kev_matches"):
+        row[k] = "pass" if checks.get(k) is True else "fail" if k in checks else "n/a"
+    return row
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    now = dt.datetime.now(dt.timezone.utc)
+    kev = get(KEV_URL); delta = get(DELTA_URL)
+    if not kev or not delta: sys.exit("source fetch failed")
+    kev_by = {v["cveID"]: v for v in kev["vulnerabilities"]}
+    cut = now - dt.timedelta(hours=WINDOW_H)
+    new_ids = {}
+    for d in delta:
+        for n in d.get("new", []) or []:
+            t = dt.datetime.fromisoformat(n["dateUpdated"].replace("Z", "+00:00"))
+            if t >= cut: new_ids[n["cveId"]] = n["githubLink"]
+    kcut = (now - dt.timedelta(days=KEV_DAYS)).date().isoformat()
+    kev_recent = [v["cveID"] for v in kev["vulnerabilities"] if v["dateAdded"] >= kcut]
+    ids = {i: new_ids.get(i) or raw_url(i) for i in set(new_ids) | set(kev_recent)}
+    with ThreadPoolExecutor(32) as ex:
+        recs = dict(zip(ids, ex.map(get, ids.values())))
+    rows, missing = [], []
+    for cid, rec in recs.items():
+        k = kev_by.get(cid)
+        if rec is None:
+            missing.append(cid)
+            if k:  # KEV entry with no retrievable CVE record: keep it, flag it
+                rows.append({"cve": cid, "feed": "CISA KEV", "title": k["vulnerabilityName"], "summary": k["shortDescription"][:260],
+                             "vendor": k["vendorProject"], "product": k["product"], "assigner": "", "published": "",
+                             "kev_added": k["dateAdded"], "kev_due": k["dueDate"], "ransomware": k["knownRansomwareCampaignUse"],
+                             "cvss": None, "cvss_cna": None, "cvss_cisa": None, "cvss_version": "", "severity": "Unscored",
+                             "cwe": (k.get("cwes") or [""])[0], "exploitation": "active", "automatable": "unknown",
+                             "impact": "unknown", "priority": "P1", "priority_score": 40, "confidence": 0,
+                             "checks_passed": 0, "checks_total": 1, "watchlist": False,
+                             "platform": platform_of(k["vendorProject"], k["product"], ""), "fix_version": "",
+                             "action": f"Actively exploited (CISA KEV). Patch or mitigate by {k['dueDate']}. CVE record not yet retrievable - verify manually.",
+                             "advisory": "",
+                             "chk_in_cve_list": "fail", "chk_published": "n/a", "chk_named_cna": "n/a", "chk_cisa_enriched": "n/a",
+                             "chk_vendor_ref": "n/a", "chk_score_agrees": "n/a", "chk_kev_matches": "n/a"})
+            continue
+        if rec.get("cveMetadata", {}).get("state") != "PUBLISHED": continue  # rejected/reserved: drop
+        rows.append(parse(rec, k))
+    # ---- EPSS enrichment (fail-soft) ----
+    ep = epss_for([r["cve"] for r in rows if r.get("cve")])
+    for r in rows:
+        sc, pc = ep.get(r["cve"], (None, None))
+        r["epss"] = round(sc, 4) if sc is not None else None
+        r["epss_pct"] = round(pc, 4) if pc is not None else None
+        if sc is not None and r["priority"] in ("P3", "P4") and sc >= 0.10 and (r["cvss"] or 0) >= 7:
+            r["priority"] = "P2"
+            r["priority_score"] = min(100, r["priority_score"] + 15)
+    epss_ok = bool(ep)
+    # intake timeline over ALL new records (before filtering), per hour
+    hrs = {}
+    for r in rows:
+        if r["feed"] != "CVE List" or not r["published"]: continue
+        h = r["published"][:13] + ":00:00Z"
+        e = hrs.setdefault(h, {"hour": h, "total": 0, "critical": 0, "high": 0, "medium_low": 0, "unscored": 0})
+        e["total"] += 1
+        e[{"Critical": "critical", "High": "high", "Unscored": "unscored"}.get(r["severity"], "medium_low")] += 1
+    hcut = (now - dt.timedelta(hours=WINDOW_H)).isoformat()[:13]
+    intake = sorted((v for k, v in hrs.items() if k >= hcut), key=lambda e: e["hour"])
+    n_all = len(rows)
+    # keep the actionable set: KEV, High/Critical/Unscored, any exploitation signal, or watch-listed vendors
+    rows = [r for r in rows if r["feed"] == "CISA KEV" or r["severity"] in ("Critical", "High", "Unscored")
+            or r["exploitation"] in ("poc", "active") or r["watchlist"] or (r.get("epss") or 0) >= 0.10]
+    rows.sort(key=lambda r: (r["priority"], -r["priority_score"], r["kev_added"] and -int(r["kev_added"].replace("-", "")) or 0, r["cve"]))
+    stamp = now.isoformat(timespec="seconds").replace("+00:00", "Z")
+    meta = None
+    json.dump({"generated": stamp, "rows": rows}, open(f"{OUT}/vulns.json", "w"), separators=(",", ":"))
+    cat = [{"cve": v["cveID"], "vendor": v["vendorProject"], "product": v["product"], "added": v["dateAdded"],
+            "due": v["dueDate"], "ransomware": v["knownRansomwareCampaignUse"], "cwe": (v.get("cwes") or [""])[0]}
+           for v in kev["vulnerabilities"]]
+    json.dump({"generated": stamp, "rows": cat}, open(f"{OUT}/kev_catalog.json", "w"), separators=(",", ":"))
+    cl = [r for r in rows if r["feed"] == "CVE List"]
+    kv = [r for r in rows if r["feed"] == "CISA KEV"]
+    pct = lambda xs, k: round(100 * sum(1 for r in xs if r[k] == "pass") / max(1, sum(1 for r in xs if r[k] != "n/a")))
+    health = [
+        {"source": "CISA KEV catalog", "authority": "CISA (US gov)", "records": kev["count"],
+         "source_updated": kev["dateReleased"][:19] + "Z", "version": kev["catalogVersion"], "in_view": len(kv),
+         "validated_pct": pct(kv, "chk_in_cve_list"), "check": "Every KEV entry resolves to a published CVE record",
+         "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"},
+        {"source": "CVE List (CNA records)", "authority": "CVE Program / MITRE", "records": len(new_ids), "screened_out": n_all - len(rows),
+         "source_updated": max((d["fetchTime"] for d in delta), default="")[:19] + "Z", "version": "CVE JSON 5",
+         "in_view": len(cl), "validated_pct": pct(cl, "chk_named_cna"), "check": "Assigned by a named CNA and in PUBLISHED state",
+         "url": "https://github.com/CVEProject/cvelistV5"},
+        {"source": "CISA Vulnrichment (ADP)", "authority": "CISA (US gov)", "records": sum(1 for r in rows if r["chk_cisa_enriched"] == "pass"),
+         "source_updated": stamp, "version": "SSVC 2.0", "in_view": sum(1 for r in rows if r["chk_cisa_enriched"] == "pass"),
+         "validated_pct": round(100 * sum(1 for r in rows if r["chk_cisa_enriched"] == "pass") / max(1, len(rows))),
+         "check": "Share of records in view with an independent CISA SSVC decision",
+         "url": "https://github.com/cisagov/vulnrichment"},
+    ]
+    health.append({"source": "FIRST EPSS", "authority": "FIRST.org", "records": len(ep),
+                   "source_updated": stamp if epss_ok else "", "version": "EPSS v4", "in_view": sum(1 for r in rows if r.get("epss") is not None),
+                   "validated_pct": round(100 * sum(1 for r in rows if r.get("epss") is not None) / max(1, len(rows))),
+                   "check": "Share of records in view with an exploit-probability score" if epss_ok else "Unreachable on this run - skipped",
+                   "url": "https://www.first.org/epss/"})
+    json.dump({"generated": stamp, "rows": intake}, open(f"{OUT}/intake.json", "w"), separators=(",", ":"))
+    json.dump({"generated": stamp, "rows": health}, open(f"{OUT}/feed_health.json", "w"), separators=(",", ":"))
+    print(stamp, "epss", len(ep), "rows", len(rows), "kev_recent", len(kev_recent), "new", len(new_ids), "missing", len(missing))
+
+if __name__ == "__main__":
+    main()
