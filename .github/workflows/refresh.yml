@@ -3,8 +3,8 @@ name: Refresh and deploy
 on:
   schedule:
     - cron: "0 1-23/2 * * *"  # every 2 hours on odd UTC hours = even hours Eastern Standard Time (10 PM, 12 AM, 2 AM ET...)
-    - cron: "41 6 1 * *"     # monthly keep-alive (see the keepalive job)
-  workflow_dispatch:          # "Run workflow" button in the Actions tab
+    - cron: "41 6 1 * *"      # monthly keep-alive (see the keepalive job)
+  workflow_dispatch:           # "Run workflow" button in the Actions tab
   push:
     branches: [main]
     paths: ["web/**", "pipeline/**", ".github/workflows/**"]
@@ -23,21 +23,60 @@ jobs:
   build:
     if: github.event.schedule != '41 6 1 * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    outputs:
+      degraded: ${{ steps.collect.outcome != 'success' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Collect, validate and prioritise
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Fetch the previous published data (state + last-known-good)
+        run: |
+          mkdir -p prev
+          for f in vulns kev_catalog intake feed_health changes history status; do
+            curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
+          done
+          ls -la prev
+
+      - name: Collect, enrich, validate
+        id: collect
+        continue-on-error: true
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
           mkdir -p site/data
-          python -I pipeline/vulnwatch_pipeline.py site/data
+          python pipeline/vulnwatch_pipeline.py site/data prev
+          python pipeline/validate.py site/data prev
+
+      - name: Fall back to the last good data
+        if: steps.collect.outcome != 'success'
+        run: |
+          if [ ! -f prev/vulns.json ]; then echo "::error::No previous data to fall back to"; exit 1; fi
+          rm -rf site/data && mkdir -p site/data && cp prev/*.json site/data/
+          python - <<'PY'
+          import json, datetime
+          p = "site/data/status.json"
+          try:
+              s = json.load(open(p))
+          except Exception:
+              s = {}
+          s.update(ok=False, stale=True,
+                   failed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                   reason="The latest refresh failed a source fetch or validation, so the last good data is shown. See the Actions log.")
+          json.dump(s, open(p, "w"))
+          PY
+
+      - name: Assemble site
+        run: |
           cp web/index.html site/index.html
           touch site/.nojekyll
           ls -la site site/data
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -49,7 +88,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+
+  report:
+    # Runs after the fallback data is live. Failing here makes GitHub email the owner.
+    needs: [build, deploy]
+    if: needs.build.outputs.degraded == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Refresh failed; the last good data was republished and marked stale. Check the build job log."
+          exit 1
 
   keepalive:
     # GitHub disables scheduled workflows in public repos after 60 days without

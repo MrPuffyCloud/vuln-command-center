@@ -11,14 +11,17 @@ Outputs (into OUT dir):
   kev_catalog.json  full KEV catalog, slim columns (trend + vendor views)
   feed_health.json  one row per source: records, freshness, validation pass rates
   intake.json       new CVE records per hour by severity (before screening)
-Optional enrichment (fail-soft; skipped if the host is unreachable):
-  * FIRST EPSS - probability of exploitation in the next 30 days (api.first.org)
+Optional enrichment (fail-soft; skipped if the host is unreachable): see enrich.py
+  FIRST EPSS, NIST NVD, Metasploit, Nuclei, Exploit-DB, PoC-in-GitHub, Ubuntu + Debian (OSV)
+usage: vulnwatch_pipeline.py OUT_DIR [PREVIOUS_RUN_DIR]
 Watch list: one vendor/product keyword per line in watchlist.txt next to this script
 (or the WATCHLIST_FILE env var). Lines starting with # are ignored.
 Each file is {"generated": <UTC ISO time>, "rows": [...]}.
 """
 import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import enrich, state  # noqa: E402
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -26,6 +29,7 @@ RAW = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/{y}/{b}x
 WINDOW_H = int(os.environ.get("WINDOW_H", 72))
 KEV_DAYS = int(os.environ.get("KEV_DAYS", 30))
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
+PREV = sys.argv[2] if len(sys.argv) > 2 else ""
 EPSS_API = "https://api.first.org/data/v1/epss?cve={ids}"
 
 def load_watch():
@@ -317,16 +321,20 @@ def main():
             continue
         if rec.get("cveMetadata", {}).get("state") != "PUBLISHED": continue  # rejected/reserved: drop
         rows.append(parse(rec, k))
-    # ---- EPSS enrichment (fail-soft) ----
+    # ---- enrichment (each source fail-soft) ----
+    notes = []
     ep = epss_for([r["cve"] for r in rows if r.get("cve")])
+    notes.append(f"FIRST EPSS: {len(ep)} CVEs scored" if ep else "FIRST EPSS: unreachable")
+    msf, n1 = enrich.metasploit(); nuc, n2 = enrich.nuclei(); edb, n3 = enrich.exploitdb()
+    notes += [n1, n2, n3]
     for r in rows:
         sc, pc = ep.get(r["cve"], (None, None))
         r["epss"] = round(sc, 4) if sc is not None else None
         r["epss_pct"] = round(pc, 4) if pc is not None else None
-        if sc is not None and r["priority"] in ("P3", "P4") and sc >= 0.10 and (r["cvss"] or 0) >= 7:
-            r["priority"] = "P2"
-            r["priority_score"] = min(100, r["priority_score"] + 15)
-    epss_ok = bool(ep)
+        r["msf_modules"] = len(msf.get(r["cve"], []))
+        r["nuclei"] = r["cve"] in nuc
+        r["exploitdb"] = edb.get(r["cve"], 0)
+        r["weaponized"] = bool(r["msf_modules"] or r["nuclei"] or r["exploitdb"])
     # intake timeline over ALL new records (before filtering), per hour
     hrs = {}
     for r in rows:
@@ -338,43 +346,130 @@ def main():
     hcut = (now - dt.timedelta(hours=WINDOW_H)).isoformat()[:13]
     intake = sorted((v for k, v in hrs.items() if k >= hcut), key=lambda e: e["hour"])
     n_all = len(rows)
-    # keep the actionable set: KEV, High/Critical/Unscored, any exploitation signal, or watch-listed vendors
+    # keep the actionable set
     rows = [r for r in rows if r["feed"] == "CISA KEV" or r["severity"] in ("Critical", "High", "Unscored")
-            or r["exploitation"] in ("poc", "active") or r["watchlist"] or (r.get("epss") or 0) >= 0.10]
+            or r["exploitation"] in ("poc", "active") or r["watchlist"] or (r.get("epss") or 0) >= 0.10 or r["weaponized"]]
+    # per-CVE lookups only for what is kept
+    poc, n4 = enrich.poc_in_github([r["cve"] for r in rows]); notes.append(n4)
+    unscored = sorted((r for r in rows if r["cvss"] is None), key=lambda r: (r["feed"] != "CISA KEV", r["cve"]))
+    nvd, n5 = enrich.nvd_scores([r["cve"] for r in unscored]); notes.append(n5)
+    linuxish = ("Linux kernel", "Linux distributions", "Open-source libraries")
+    dids = [r["cve"] for r in rows if r.get("platform") in linuxish or r["feed"] == "CISA KEV"]
+    dfx, n6 = enrich.distro_fixes(dids); notes.append(n6)
+    for r in rows:
+        r["poc_repos"] = poc.get(r["cve"], 0)
+        if r["cve"] in nvd:
+            r["cvss_nvd"], v = nvd[r["cve"]]
+            if r["cvss"] is None:
+                r["cvss"], r["cvss_version"], r["severity"] = r["cvss_nvd"], v, sev(r["cvss_nvd"])
+        else:
+            r["cvss_nvd"] = None
+        r["distro_fixes"] = dfx.get(r["cve"], [])[:24]
+        finalize(r)
     rows.sort(key=lambda r: (r["priority"], -r["priority_score"], r["kev_added"] and -int(r["kev_added"].replace("-", "")) or 0, r["cve"]))
     stamp = now.isoformat(timespec="seconds").replace("+00:00", "Z")
-    meta = None
-    json.dump({"generated": stamp, "rows": rows}, open(f"{OUT}/vulns.json", "w"), separators=(",", ":"))
+    # ---- run-to-run state ----
+    prev_v = state.load_prev(PREV, "vulns.json")
+    changes = state.apply_state(rows, prev_v, stamp)
+    history = state.update_history(state.load_prev(PREV, "history.json"), rows, intake, stamp)
+    dump = lambda name, obj: json.dump(obj, open(f"{OUT}/{name}", "w"), separators=(",", ":"))
+    dump("vulns.json", {"generated": stamp, "rows": rows})
     cat = [{"cve": v["cveID"], "vendor": v["vendorProject"], "product": v["product"], "added": v["dateAdded"],
             "due": v["dueDate"], "ransomware": v["knownRansomwareCampaignUse"], "cwe": (v.get("cwes") or [""])[0]}
            for v in kev["vulnerabilities"]]
-    json.dump({"generated": stamp, "rows": cat}, open(f"{OUT}/kev_catalog.json", "w"), separators=(",", ":"))
+    dump("kev_catalog.json", {"generated": stamp, "rows": cat})
     cl = [r for r in rows if r["feed"] == "CVE List"]
     kv = [r for r in rows if r["feed"] == "CISA KEV"]
     pct = lambda xs, k: round(100 * sum(1 for r in xs if r[k] == "pass") / max(1, sum(1 for r in xs if r[k] != "n/a")))
+    share = lambda f: round(100 * sum(1 for r in rows if f(r)) / max(1, len(rows)))
     health = [
         {"source": "CISA KEV catalog", "authority": "CISA (US gov)", "records": kev["count"],
-         "source_updated": kev["dateReleased"][:19] + "Z", "version": kev["catalogVersion"], "in_view": len(kv),
-         "validated_pct": pct(kv, "chk_in_cve_list"), "check": "Every KEV entry resolves to a published CVE record",
-         "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"},
-        {"source": "CVE List (CNA records)", "authority": "CVE Program / MITRE", "records": len(new_ids), "screened_out": n_all - len(rows),
-         "source_updated": max((d["fetchTime"] for d in delta), default="")[:19] + "Z", "version": "CVE JSON 5",
-         "in_view": len(cl), "validated_pct": pct(cl, "chk_named_cna"), "check": "Assigned by a named CNA and in PUBLISHED state",
+         "source_updated": kev["dateReleased"][:19] + "Z", "in_view": len(kv), "validated_pct": pct(kv, "chk_in_cve_list"),
+         "check": "Every KEV entry resolves to a published CVE record", "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"},
+        {"source": "CVE List (CNA records)", "authority": "CVE Program", "records": len(new_ids),
+         "source_updated": max((d["fetchTime"] for d in delta), default="")[:19] + "Z", "in_view": len(cl),
+         "validated_pct": pct(cl, "chk_named_cna"), "check": f"Named CNA, PUBLISHED state; {n_all - len(rows)} low-signal records screened out",
          "url": "https://github.com/CVEProject/cvelistV5"},
         {"source": "CISA Vulnrichment (ADP)", "authority": "CISA (US gov)", "records": sum(1 for r in rows if r["chk_cisa_enriched"] == "pass"),
-         "source_updated": stamp, "version": "SSVC 2.0", "in_view": sum(1 for r in rows if r["chk_cisa_enriched"] == "pass"),
-         "validated_pct": round(100 * sum(1 for r in rows if r["chk_cisa_enriched"] == "pass") / max(1, len(rows))),
-         "check": "Share of records in view with an independent CISA SSVC decision",
+         "source_updated": stamp, "in_view": sum(1 for r in rows if r["chk_cisa_enriched"] == "pass"),
+         "validated_pct": share(lambda r: r["chk_cisa_enriched"] == "pass"), "check": "Records with an independent CISA SSVC decision",
          "url": "https://github.com/cisagov/vulnrichment"},
+        {"source": "FIRST EPSS", "authority": "FIRST.org", "records": len(ep), "source_updated": stamp if ep else "",
+         "in_view": sum(1 for r in rows if r.get("epss") is not None), "validated_pct": share(lambda r: r.get("epss") is not None),
+         "check": "Records with a 30-day exploitation probability" if ep else "Unreachable this run", "url": "https://www.first.org/epss/"},
+        {"source": "NIST NVD", "authority": "NIST (US gov)", "records": len(nvd), "source_updated": stamp if nvd else "",
+         "in_view": sum(1 for r in rows if r.get("cvss_nvd") is not None), "validated_pct": share(lambda r: r["cvss"] is not None),
+         "check": n5.replace("NVD: ", "Unscored records: "), "url": "https://nvd.nist.gov/"},
+        {"source": "Exploit availability", "authority": "Metasploit, Nuclei, Exploit-DB, PoC-in-GitHub",
+         "records": len(msf) + len(nuc) + len(edb), "source_updated": stamp, "in_view": sum(1 for r in rows if r["weaponized"] or r["poc_repos"]),
+         "validated_pct": share(lambda r: r["weaponized"] or r["poc_repos"]), "check": "Records with public exploit code or detection templates",
+         "url": "https://github.com/nomi-sec/PoC-in-GitHub"},
+        {"source": "Distro advisories", "authority": "Ubuntu, Debian (via OSV)", "records": len(dfx), "source_updated": stamp if dfx else "",
+         "in_view": len(dfx), "validated_pct": round(100 * len(dfx) / max(1, len(dids))),
+         "check": "Linux/open-source/KEV records with distro fix versions", "url": "https://osv.dev/"},
     ]
-    health.append({"source": "FIRST EPSS", "authority": "FIRST.org", "records": len(ep),
-                   "source_updated": stamp if epss_ok else "", "version": "EPSS v4", "in_view": sum(1 for r in rows if r.get("epss") is not None),
-                   "validated_pct": round(100 * sum(1 for r in rows if r.get("epss") is not None) / max(1, len(rows))),
-                   "check": "Share of records in view with an exploit-probability score" if epss_ok else "Unreachable on this run - skipped",
-                   "url": "https://www.first.org/epss/"})
-    json.dump({"generated": stamp, "rows": intake}, open(f"{OUT}/intake.json", "w"), separators=(",", ":"))
-    json.dump({"generated": stamp, "rows": health}, open(f"{OUT}/feed_health.json", "w"), separators=(",", ":"))
-    print(stamp, "epss", len(ep), "rows", len(rows), "kev_recent", len(kev_recent), "new", len(new_ids), "missing", len(missing))
+    dump("feed_health.json", {"generated": stamp, "rows": health})
+    dump("intake.json", {"generated": stamp, "rows": intake})
+    dump("changes.json", changes)
+    dump("history.json", history)
+    dump("status.json", {"generated": stamp, "ok": True, "stale": False, "notes": notes,
+                         "counts": {"in_view": len(rows), "new_records_72h": len(new_ids), "kev_recent": len(kev_recent), "missing": len(missing)}})
+    print(stamp, "rows", len(rows), "kev_recent", len(kev_recent), "new", len(new_ids), "missing", len(missing))
+    for n in notes:
+        print("  ", n)
+    print("   changes:", changes["counts"])
+
+
+def finalize(r):
+    """Re-derive validation, priority and remediation once every signal is in."""
+    scores = [x for x in (r.get("cvss_cna"), r.get("cvss_cisa"), r.get("cvss_nvd")) if x is not None]
+    if len(scores) >= 2:
+        r["chk_score_agrees"] = "pass" if max(scores) - min(scores) <= 1.0 else "fail"
+    r["score_dispute"] = len(scores) >= 2 and max(scores) - min(scores) > 1.5
+    if r.get("distro_fixes"):
+        r["chk_distro_ref"] = "pass"
+    else:
+        r["chk_distro_ref"] = "n/a"
+    ck = [v for k, v in r.items() if k.startswith("chk_")]
+    app = [v for v in ck if v != "n/a"]
+    r["checks_passed"], r["checks_total"] = sum(v == "pass" for v in app), len(app)
+    r["confidence"] = 0 if r.get("chk_published") == "fail" else round(100 * r["checks_passed"] / max(1, len(app)))
+    r["corroboration"] = sum([r["feed"] == "CISA KEV", r.get("chk_cisa_enriched") == "pass", r.get("cvss_nvd") is not None,
+                              r.get("chk_vendor_ref") == "pass", bool(r.get("distro_fixes")), bool(r.get("weaponized") or r.get("poc_repos")),
+                              r.get("epss") is not None])
+    # priority
+    s, expl, auto = r["cvss"] or 0, r["exploitation"], r["automatable"]
+    epss = r.get("epss") or 0
+    if r["feed"] == "CISA KEV" or expl == "active":
+        pr = "P1"
+    elif (expl == "poc" and s >= 7) or (s >= 9 and auto == "yes") or (epss >= 0.10 and s >= 7) \
+            or (r.get("weaponized") and s >= 7) or (r.get("poc_repos") and s >= 9):
+        pr = "P2"
+    elif s >= 7:
+        pr = "P3"
+    else:
+        pr = "P4"
+    r["priority"] = pr
+    r["priority_score"] = min(100, round(s * 6 + (40 if expl == "active" or r["feed"] == "CISA KEV" else 15 if expl == "poc" else 0)
+                                         + (8 if auto == "yes" else 0) + (6 if r.get("impact") == "total" else 0)
+                                         + (10 if r.get("weaponized") else 0) + round(20 * epss)))
+    # remediation text
+    act = r["action"]
+    if r["feed"] != "CISA KEV":
+        if pr == "P1" and not act.startswith("Exploitation reported"):
+            act = "Exploitation reported (CISA SSVC). " + act
+        elif pr == "P2" and r.get("weaponized"):
+            act = "Public exploit code available. " + act
+        elif pr == "P2" and epss >= 0.10:
+            act = f"High exploitation likelihood (EPSS {round(100 * epss)}%). " + act
+    if r.get("distro_fixes"):
+        fx = [f for f in r["distro_fixes"] if f["fixed"] != "not yet fixed"]
+        if fx:
+            act += f" Linux: patched packages available for {len({f['distro'] for f in fx})} distro release(s) - see details."
+        else:
+            act += " Linux: distro fixes not yet released - apply mitigations and monitor."
+    r["action"] = act
+
 
 if __name__ == "__main__":
     main()
