@@ -65,18 +65,19 @@ h1,h2,h3{margin:0}
 .hp i{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 .hp.bad{color:var(--a);border-color:color-mix(in srgb,var(--a) 45%,transparent);background:color-mix(in srgb,var(--a) 9%,transparent)}
 .ls{font-size:12px;color:var(--dim);white-space:nowrap}
+.ls .late{color:var(--a)}
 .theme{display:flex;border:1px solid var(--line);border-radius:var(--rad-s);overflow:hidden}
 .theme button{font:600 12px var(--font);color:var(--dim);background:transparent;border:0;padding:7px 11px;cursor:pointer;min-height:34px}
 .theme button[aria-pressed=true]{background:var(--c);color:#031018}
 main{padding:20px 22px 28px;display:grid;gap:16px;align-content:start}
 footer{padding:14px 22px 22px;color:var(--mute);font-size:12px;border-top:1px solid var(--line2)}
-@media(max-width:1000px){.ls{display:none}}
+@media(max-width:1180px){.top{flex-wrap:wrap}.ls{order:10;width:100%;white-space:normal;font-size:12px;padding:0 2px 2px}}
 @media(max-width:860px){
   .shell{grid-template-columns:1fr}
   .side{position:fixed;inset:0 auto 0 0;width:270px;z-index:50;transform:translateX(-105%);transition:transform .2s}
   .side.open{transform:none;box-shadow:20px 0 60px rgba(0,0,0,.6)}
   .menu-btn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:var(--rad-s);cursor:pointer}
-  .hp span{display:none}
+  .hp{padding:6px 9px}
   main{padding:16px 14px 24px}.top{padding:8px 12px;gap:8px}
 }
 @media(max-width:520px){.theme button{padding:7px 8px}}

@@ -100,7 +100,13 @@ VC.status = () => {
     const age = gen ? (Date.now() - gen) / 36e5 : 99;
     const bad = !st || st.stale || age > 6;
     hp.classList.toggle('bad', bad); hp.lastChild.textContent = bad ? (st && st.stale ? 'Data: degraded' : 'Data: stale') : 'Data: healthy';
-    if (gen) { const nx = new Date(); nx.setUTCMinutes(0, 0, 0); do { nx.setUTCHours(nx.getUTCHours() + 1); } while (nx.getUTCHours() % 2 !== 1); ls.textContent = 'Last sync ' + VC.fdt(gen) + ' · next ' + d3.timeFormat('%-I:%M %p')(nx); }
+    if (gen) {
+      const ago = (ms) => { const m = Math.round(ms / 6e4); return m < 60 ? m + 'm ago' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm ago'; };
+      const tick = () => { const now = new Date(); const nx = new Date(now); nx.setUTCMinutes(0, 0, 0); do { nx.setUTCHours(nx.getUTCHours() + 1); } while (nx.getUTCHours() % 2 !== 1);
+        const late = now - gen > 2.5 * 36e5; const left = Math.max(0, Math.round((nx - now) / 6e4));
+        ls.replaceChildren(); const a = mk('span', '', 'Last refresh ' + VC.fdt(gen) + ' (' + ago(now - gen) + ')'); const b = mk('span', late ? 'late' : '', late ? ' · refresh overdue, next try ' + d3.timeFormat('%-I:%M %p')(nx) : ' · next in ' + (left >= 60 ? Math.floor(left / 60) + 'h ' : '') + (left % 60) + 'm (' + d3.timeFormat('%-I:%M %p')(nx) + ')'); ls.append(a, b); };
+      tick(); setInterval(tick, 30000);
+    }
     if (sm && VC.lastVisit) { const n = (sm.index || []).filter(x => VC.isMine(x[2])).length; if (n) { const a = document.querySelector('.nav a[data-id=queue]'); if (a && !a.querySelector('.bd')) { const b = mk('span', 'bd', n > 999 ? '999+' : String(n)); b.title = n + ' new since your last visit'; a.append(b); } } }
     const cw = ins && (ins.rows || []).find(i => i.id === 'cwe');
     const sc = document.getElementById('side-card');
