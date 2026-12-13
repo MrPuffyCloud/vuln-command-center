@@ -2,7 +2,7 @@ name: Refresh and deploy
 
 on:
   schedule:
-    - cron: "0 1-23/2 * * *"  # every 2 hours on odd UTC hours = even hours Eastern Standard Time (10 PM, 12 AM, 2 AM ET...)
+    - cron: "0 1,3,5,7,9,11,13,15,17,19,21,23 * * *"
     - cron: "41 6 1 * *"      # monthly keep-alive (see the keepalive job)
   workflow_dispatch:           # "Run workflow" button in the Actions tab
   push:
