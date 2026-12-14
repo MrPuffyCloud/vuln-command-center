@@ -81,7 +81,7 @@ The look switch in the top bar flips between **Console** (default) and **Matrix*
 version with its date, summary and a fingerprint of that function. If the function changes and no new
 version is added, the run stops (and the last good data stays up), so every call in the track record
 says which rules made it. To change the rules: edit `priority_of()`, then add a version to `rules.json`
-with the new fingerprint (`python -c "import sys; sys.path.insert(0,'pipeline'); import vulnwatch_pipeline as v; print(v.rules_fingerprint())"`).
+with the new fingerprint (works on any Python 3.11+: `python -c "import sys; sys.path.insert(0,'pipeline'); import vulnwatch_pipeline as v; print(v.rules_fingerprint())"`).
 
 ## Prediction ledger
 

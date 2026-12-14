@@ -471,12 +471,16 @@ def priority_of(r):
 
 
 def rules_fingerprint():
-    """Hash of priority_of's logic (comments, docstring and formatting don't count)."""
-    import ast, hashlib, inspect, textwrap
-    fn = ast.parse(textwrap.dedent(inspect.getsource(priority_of))).body[0]
-    if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(getattr(fn.body[0], "value", None), ast.Constant):
-        fn.body = fn.body[1:]
-    return hashlib.sha256(ast.dump(fn, annotate_fields=False).encode()).hexdigest()[:16]
+    """Hash of priority_of's code tokens. Comments, the docstring, blank lines and spacing
+    don't count, and the result is the same on every Python version."""
+    import hashlib, inspect, io, textwrap, tokenize
+    src = textwrap.dedent(inspect.getsource(priority_of))
+    skip = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER}
+    toks = [t for t in tokenize.generate_tokens(io.StringIO(src).readline) if t.type not in skip]
+    i = [t.string for t in toks].index(":") + 1  # end of the def line
+    if i < len(toks) and toks[i].type == tokenize.STRING:
+        del toks[i]  # docstring
+    return hashlib.sha256(" ".join(t.string for t in toks).encode()).hexdigest()[:16]
 
 
 def load_rules():

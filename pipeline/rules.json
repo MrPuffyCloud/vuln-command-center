@@ -4,7 +4,7 @@
     {
       "version": "1",
       "from": "2026-12-11",
-      "fingerprint": "70fbb9940a5a710e",
+      "fingerprint": "8f9f650a26b55622",
       "summary": "Initial rules.",
       "rules": {
         "P1": "In CISA KEV, or CISA SSVC reports active exploitation.",
