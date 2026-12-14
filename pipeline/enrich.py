@@ -130,26 +130,57 @@ def distro_fixes(ids):
     return out, f"Distro advisories: Ubuntu {nu}, Debian {nd} of {len(ids)} checked CVEs"
 
 
-def nvd_scores(ids):
-    """{cve: (score, version)} from NVD. Uses NVD_API_KEY if set; capped without one."""
+def nvd_scores(ids, prev_cache=None, today=None, recheck_days=3, stop_after=40):
+    """{cve: (score, version)} from NVD, plus a cache to carry to the next run.
+
+    NIST stopped routinely scoring new CVEs in 2026, so most lookups come back empty. Each answer
+    is cached (nvd_cache.json, carried run to run like the other state files): a CVE is asked about
+    at most once every `recheck_days`, scores already found are reused, and a run stops asking after
+    `stop_after` empty answers in a row. ids should be ordered most important first (KEV first)."""
+    import datetime as _dt
     key = os.environ.get("NVD_API_KEY", "").strip()
-    cap, gap = (400, 0.7) if key else (25, 6.2)
+    cap, gap = (150, 0.7) if key else (25, 6.2)
     hdr = {"apiKey": key} if key else {}
-    out, tried, misses = {}, 0, 0
-    for cid in ids[:cap]:
+    today = today or _dt.date.today().isoformat()
+    cache = dict((prev_cache or {}).get("map", {}))  # cve -> [last_checked, score or None, version]
+    old = (_dt.date.fromisoformat(today) - _dt.timedelta(days=recheck_days)).isoformat()
+    out = {c: (e[1], e[2]) for c, e in cache.items() if e[1] is not None}
+    todo = [c for c in ids if c not in out and (c not in cache or cache[c][0] <= old)]
+    tried = found = empty_run = unreachable = 0
+    note_stop = ""
+    for cid in todo[:cap]:
         tried += 1
         d = fetch(NVD_URL.format(id=cid), tries=2, timeout=30, headers=hdr)
-        misses = misses + 1 if d is None else 0
-        if misses >= 3 and not out:
-            return out, "NVD: unreachable this run"
+        if d is None:
+            unreachable += 1
+            if unreachable >= 3 and not found:
+                note_stop = "; NVD unreachable, stopped"
+                break
+            time.sleep(gap)
+            continue
+        unreachable, score = 0, None
         try:
             m = d["vulnerabilities"][0]["cve"].get("metrics", {})
             for k, v in (("cvssMetricV40", "4.0"), ("cvssMetricV31", "3.1"), ("cvssMetricV30", "3.0")):
                 if m.get(k):
-                    out[cid] = (float(m[k][0]["cvssData"]["baseScore"]), v)
+                    score = (float(m[k][0]["cvssData"]["baseScore"]), v)
                     break
         except Exception:
             pass
+        cache[cid] = [today, score[0] if score else None, score[1] if score else ""]
+        if score:
+            out[cid], found, empty_run = score, found + 1, 0
+        else:
+            empty_run += 1
+            if empty_run >= stop_after:
+                note_stop = f"; stopped after {stop_after} unscored answers in a row"
+                break
         time.sleep(gap)
+    keep_from = (_dt.date.fromisoformat(today) - _dt.timedelta(days=60)).isoformat()
+    cache = {c: e for c, e in cache.items() if e[0] >= keep_from}
+    reused = sum(1 for c in ids if c in out) - found
+    skipped = sum(1 for c in ids if c not in out and c in cache and cache[c][0] > old and c not in todo[:tried])
     mode = "with API key" if key else "no API key (capped)"
-    return out, f"NVD: scored {len(out)} of {tried} queried ({mode}; {max(0, len(ids) - cap)} not queried)"
+    note = (f"NVD: {found} newly scored of {tried} queried, {reused} reused from earlier runs, "
+            f"{skipped} checked recently and skipped ({mode}{note_stop})")
+    return out, note, {"generated": today, "map": cache}

@@ -358,7 +358,8 @@ def main():
     # per-CVE lookups only for what is kept
     poc, n4 = enrich.poc_in_github([r["cve"] for r in rows]); notes.append(n4)
     unscored = sorted((r for r in rows if r["cvss"] is None), key=lambda r: (r["feed"] != "CISA KEV", r["cve"]))
-    nvd, n5 = enrich.nvd_scores([r["cve"] for r in unscored]); notes.append(n5)
+    nvd, n5, nvd_cache = enrich.nvd_scores([r["cve"] for r in unscored], state.load_prev(PREV, "nvd_cache.json"), now.date().isoformat())
+    notes.append(n5)
     linuxish = ("Linux kernel", "Linux distributions", "Open-source libraries")
     dids = [r["cve"] for r in rows if r.get("platform") in linuxish or r["feed"] == "CISA KEV"]
     dfx, n6 = enrich.distro_fixes(dids); notes.append(n6)
@@ -393,6 +394,7 @@ def main():
     pub, n7 = vendors.published_dates([k["cve"] for k in cat], state.load_prev(PREV, "kev_published.json"), rows, get, raw_url)
     notes.append(n7)
     dump("kev_published.json", {"generated": stamp, "map": pub})
+    dump("nvd_cache.json", nvd_cache)
     dump("vendors.json", vendors.league(cat, pub, stamp))
     dump("ledger.json", ledger)
     dump("track.json", track)
