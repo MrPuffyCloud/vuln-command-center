@@ -244,61 +244,76 @@ def sec_filings(fetch_json, now, days=120):
 HHS_URL = "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf"
 
 
-def _hhs_csv(timeout=60):
-    """Ask the portal for its CSV export: load the page (session cookie + form state), then submit the
-    form with the CSV export control, exactly as the CSV button does. Returns (csv_text, diagnostic)."""
-    import http.cookiejar, urllib.request
-    jar = http.cookiejar.CookieJar()
-    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    hdr = dict(BROWSER_UA, Accept="text/html,application/xhtml+xml,*/*")
-    page = op.open(urllib.request.Request(HHS_URL, headers=hdr), timeout=timeout).read().decode("utf-8", "replace")
+def _form_parts(page):
+    """(form id, action, fields, body) of the main JSF form (the one with a ViewState), or None."""
     forms = re.findall(r"<form\b([^>]*)>(.*?)</form>", page, re.S | re.I)
-    if not forms:
-        return None, "no form on the page"
     pick = [f for f in forms if re.search(r"csv", f[1], re.I)] or [f for f in forms if "ViewState" in f[1] and "headerNavigation" not in f[0]]
     if not pick:
-        ids = [(re.search(r'\bid="([^"]+)"', f[0]) or [None, "?"])[1] for f in forms]
-        return None, f"no form with a CSV control; forms: {ids}; page mentions csv: {bool(re.search('csv', page, re.I))}"
+        return None
     attrs, body = pick[0]
     fid = (re.search(r'\bid="([^"]+)"', attrs) or [None, ""])[1]
     action = html.unescape((re.search(r'\baction="([^"]+)"', attrs) or [None, HHS_URL])[1])
     fields = {}
     for m in re.finditer(r"<input\b([^>]*)>", body, re.I):
-        a = m.group(1)
-        n = re.search(r'\bname="([^"]+)"', a)
+        at = m.group(1)
+        n = re.search(r'\bname="([^"]+)"', at)
         if not n:
             continue
-        t = (re.search(r'\btype="([^"]+)"', a) or [None, "text"])[1].lower()
+        t = (re.search(r'\btype="([^"]+)"', at) or [None, "text"])[1].lower()
         if t in ("submit", "button", "image", "checkbox", "radio"):
             continue
-        v = re.search(r'\bvalue="([^"]*)"', a)
+        v = re.search(r'\bvalue="([^"]*)"', at)
         fields[n.group(1)] = html.unescape(v.group(1)) if v else ""
-    # the CSV control: PrimeFaces puts the label on an image inside a command link, so look around each "csv"
-    ctrl = None
+    return fid, action, fields, body
+
+
+def _csv_control(body):
     for m in re.finditer(r"csv", body, re.I):
         win = body[max(0, m.start() - 900):m.start() + 200]
-        sp = re.findall(r"addSubmitParam\(\s*'[^']+'\s*,\s*\{\s*'([^']+)'", win)
+        sp = re.findall(r"(?:addSubmitParam\(\s*'[^']+'\s*,|jsfcljs\([^,]+,)\s*\{\s*'([^']+)'", win)
         if sp:
-            ctrl = sp[-1]
-            break
+            return sp[-1]
         ids = re.findall(r"<(?:a|button|input)\b[^>]*\b(?:id|name)=\"([^\"]+)\"", body[max(0, m.start() - 900):m.start() + 1])
         if ids:
-            ctrl = ids[-1]
-            break
-    if not ctrl or not fid:
-        tags = re.sub(r"\s+", " ", " ".join(re.findall(r"<(?:input|button|a|div|table|span)\b[^>]{0,160}>", body)))[:1800]
-        scripts = " | ".join(x[:200] for x in re.findall(r"<script[^>]*>(.*?)</script>", page, re.S))[:1500]
-        return None, f"no CSV control found (form {fid or '?'}, {len(fields)} fields). Form tags: {tags} SCRIPTS: {scripts}"
-    fields[fid] = fid
-    fields[ctrl] = ctrl
-    url = urllib.parse.urljoin(HHS_URL, action)
-    data = urllib.parse.urlencode(fields).encode()
-    r = op.open(urllib.request.Request(url, data=data, headers=dict(hdr, **{"Content-Type": "application/x-www-form-urlencoded", "Referer": HHS_URL})), timeout=timeout)
-    b = r.read()
-    txt = b.decode("utf-8-sig", "replace")
-    if "Name of Covered Entity" not in txt[:2000]:
-        return None, f"export returned {r.headers.get('Content-Type')} {len(b)} bytes (control {ctrl})"
-    return txt, f"CSV {len(b)} bytes"
+            return ids[-1]
+    return None
+
+
+def _hhs_csv(timeout=60):
+    """Get the portal's CSV export the way a browser does: open the portal (a new session lands on a
+    front page), follow its first report link (HIPAA breaches under investigation), then submit the
+    report form with the CSV export control. Returns (csv_text, diagnostic)."""
+    import http.cookiejar, urllib.request
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    hdr = dict(BROWSER_UA, Accept="text/html,application/xhtml+xml,*/*")
+    post = lambda url, fields: op.open(urllib.request.Request(urllib.parse.urljoin(HHS_URL, url), data=urllib.parse.urlencode(fields).encode(),
+                                        headers=dict(hdr, **{"Content-Type": "application/x-www-form-urlencoded", "Referer": HHS_URL})), timeout=timeout)
+    page = op.open(urllib.request.Request(HHS_URL, headers=hdr), timeout=timeout).read().decode("utf-8", "replace")
+    steps = []
+    for _ in range(3):
+        parts = _form_parts(page)
+        if not parts:
+            return None, "no JSF form; " + " > ".join(steps)
+        fid, action, fields, body = parts
+        ctrl = _csv_control(body)
+        if ctrl:
+            fields[fid] = fid
+            fields[ctrl] = ctrl
+            r = post(action, fields)
+            b = r.read()
+            txt = b.decode("utf-8-sig", "replace")
+            if "Name of Covered Entity" in txt[:3000]:
+                return txt, " > ".join(steps + [f"CSV {len(b)} bytes"])
+            return None, " > ".join(steps + [f"export returned {r.headers.get('Content-Type')} {len(b)} bytes (control {ctrl})"])
+        links = re.findall(r"jsfcljs\([^,]+,\s*\{\s*'([^']+)'", body)
+        if not links:
+            vid = (re.search(r"viewId='([^']+)'", page) or [None, "?"])[1]
+            return None, " > ".join(steps + [f"no CSV control or report link on {vid}"])
+        fields[fid] = fid
+        fields[links[0]] = links[0]
+        page = post(action, fields).read().decode("utf-8", "replace")
+        steps.append("followed " + links[0] + " to " + (re.search(r"viewId='([^']+)'", page) or [None, "?"])[1])
+    return None, " > ".join(steps + ["gave up after 3 steps"])
 
 
 def hhs_breaches(fetch_raw, now, days=90):
