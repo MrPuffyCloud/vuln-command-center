@@ -305,7 +305,7 @@ def _hhs_csv(timeout=60):
             if "Name of Covered Entity" in txt[:3000]:
                 return txt, " > ".join(steps + [f"CSV {len(b)} bytes"])
             if txt.lstrip().startswith("<?xml") or "xml" in (r.headers.get("Content-Type") or ""):
-                return txt, " > ".join(steps + [f"XML {len(b)} bytes; sample {re.sub(chr(10), ' ', txt[:700])!r}"])
+                return txt, " > ".join(steps + [f"XML {len(b)} bytes"])
             return None, " > ".join(steps + [f"export returned {r.headers.get('Content-Type')} {len(b)} bytes (control {ctrl})"])
         # only follow a link whose visible text is about viewing or researching breaches, never filing one
         cand = []
