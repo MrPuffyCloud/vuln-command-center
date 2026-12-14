@@ -22,7 +22,7 @@ import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import enrich, state, learn, sitegen  # noqa: E402
-import forecast, vendors
+import forecast, vendors, impact
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -383,6 +383,12 @@ def main():
     dump = lambda name, obj: json.dump(obj, open(f"{OUT}/{name}", "w"), separators=(",", ":"))
     ledger = forecast.update(state.load_prev(PREV, "ledger.json"), rows, kev_by, stamp, rv)
     forecast.annotate(rows, ledger)
+    vendor_names = {v["vendorProject"].strip() for v in kev["vulnerabilities"]} - {"Multiple", "Unknown", "Multiple Vendors"}
+    imp, n8 = impact.build(lambda u, headers=None: enrich.fetch(u, tries=2, timeout=40, headers=headers),
+                           lambda u: enrich.fetch(u, tries=2, timeout=40, headers=impact.BROWSER_UA, raw=True),
+                           now, state.load_prev(PREV, "impact.json"), vendor_names)
+    notes += n8
+    impact.annotate_rows(rows, imp)
     track = forecast.metrics(ledger, stamp)
     learn.add_timelines(rows)
     dump("vulns.json", {"generated": stamp, "rows": rows})
@@ -395,7 +401,14 @@ def main():
     notes.append(n7)
     dump("kev_published.json", {"generated": stamp, "map": pub})
     dump("nvd_cache.json", nvd_cache)
-    dump("vendors.json", vendors.league(cat, pub, stamp))
+    lg = vendors.league(cat, pub, stamp)
+    for v in lg["rows"]:
+        hits = [st for st in imp["stories"] if v["vendor"] in st.get("vendors", [])]
+        v["news"] = [{"title": st["title"], "link": st["articles"][0]["link"], "source": st["articles"][0]["source"],
+                      "date": st["last"], "kind": st["kind"], "outlets": st["outlets"]} for st in hits[:4]]
+        v["news_count"] = len(hits)
+    dump("vendors.json", lg)
+    dump("impact.json", imp)
     dump("ledger.json", ledger)
     dump("track.json", track)
     dump("rules.json", {"generated": stamp, **rules})

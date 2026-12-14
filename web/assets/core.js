@@ -60,7 +60,7 @@ VC.theme = () => document.documentElement.dataset.theme || 'console';
 VC.setTheme = (t) => { document.documentElement.dataset.theme = t; store.set('vcTheme', t); document.querySelectorAll('.theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); document.dispatchEvent(new CustomEvent('vc-theme')); };
 
 /* ---------- shell ---------- */
-const NAV = [['index.html', 'home', 'dash', 'Dashboard'], ['queue.html', 'queue', 'wrench', 'Remediation queue'], ['threats.html', 'threats', 'radar', 'Threat intelligence'], ['track.html', 'track', 'check', 'Track record'], ['vendors.html', 'vendors', 'trend', 'Vendor league'],
+const NAV = [['index.html', 'home', 'dash', 'Dashboard'], ['queue.html', 'queue', 'wrench', 'Remediation queue'], ['threats.html', 'threats', 'radar', 'Threat intelligence'], ['impact.html', 'impact', 'alert', 'Impact'], ['track.html', 'track', 'check', 'Track record'], ['vendors.html', 'vendors', 'trend', 'Vendor league'],
   ['platforms.html', 'platforms', 'grid', 'Platforms'], ['briefings.html', 'briefings', 'doc', 'Briefings'], ['learn.html', 'learn', 'book', 'Learn'], ['about.html', 'about', 'info', 'Sources & method']];
 VC.shell = () => {
   const page = document.body.dataset.page;

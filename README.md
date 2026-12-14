@@ -48,6 +48,7 @@ pipeline/learn.py                timelines, insights, briefs + archive, RSS, wea
 pipeline/sitegen.py              summary.json for the home page, per-CVE and per-platform shards
 pipeline/forecast.py             prediction ledger: logs every early call and grades it against CISA KEV
 pipeline/vendors.py              vendor league table from the KEV catalog and CVE publication dates
+pipeline/impact.py               Impact section: SEC 8-K Item 1.05 filings, HHS breach portal, security news and advisories
 pipeline/knowledge/              hand-written explainer content
 pipeline/watchlist.txt           vendor/product keywords to always keep in view
 web/*.html                       nine static pages (see Pages); each loads data/*.json
@@ -66,6 +67,7 @@ web/assets/pages.js              one renderer per page, picked by <body data-pag
 | `queue.html` | Full remediation queue. Filters live in the address (`?q=`, `pri=P1,P2`, `plat=`, `feed=kev`, `flag=overdue|weap|new|mine|inv|fix`, `sort=`), so any view can be shared |
 | `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes |
 | `threats.html` | Ticker, insights, threat map (platform slices, distance = time to deadline, size = EPSS; hover, tap or arrow keys), 72-hour intake, KEV weeks, top vendors, daily trend |
+| `impact.html` | Impact: official disclosures (SEC 8-K Item 1.05 filings; HHS healthcare breaches with people affected) and 30 days of headlines from reputable outlets and government advisories, grouped by event with outlet counts, linked to CVEs and vendors. Headlines and links only; no leak-site data; impact numbers only from regulators or quoted from the headline |
 | `track.html` | Track record: every early (P1/P2 before KEV) call, logged at the time and graded when CISA confirms exploitation; hits, misses, warning time, better-than-chance check |
 | `vendors.html` | Vendor league table: confirmed exploitation per vendor (24 months, all time), days from disclosure to exploitation, share exploited at disclosure, ransomware, repeat weaknesses |
 | `platforms.html` / `platform.html?p=` | Blast-radius grid, and one page per platform |
@@ -124,6 +126,8 @@ republished marked as degraded and the run fails, so GitHub emails you.
 - **Better NVD coverage:** request a free key at https://nvd.nist.gov/developers/request-an-api-key and
   add it as a repository secret named `NVD_API_KEY` (Settings -> Secrets and variables -> Actions).
   Without it, only 25 unscored records are looked up per run.
+- **SEC requests:** SEC asks automated tools to identify themselves. Optionally add a repository secret
+  `SEC_USER_AGENT` such as `Your Name your@email.com`; without it a generic identifier is sent.
 - **Failure emails:** GitHub sends them to whoever last edited the schedule; check
   Settings -> Notifications -> Actions on your GitHub account if you don't receive them.
 - **"Affects us":** on the dashboard, load a CSV of `vendor,product[,version]`. It is matched in your

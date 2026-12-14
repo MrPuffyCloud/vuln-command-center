@@ -160,7 +160,7 @@ function home(main) {
     const dh = card('Data health', 'pulse', { color: 'var(--g)', more: ['Details', 'about.html'] });
     const notes = (ST && ST.notes) || []; const bad = (src) => notes.some(n => n.toLowerCase().startsWith(src) && /unreachable|failed/.test(n.toLowerCase()));
     const fh = (FH && FH.rows) || [];
-    for (const [l, key] of [['CISA KEV', 'cisa kev'], ['CVE Program', 'cve'], ['FIRST EPSS', 'first epss'], ['Exploit feeds', 'exploit-db'], ['NIST NVD', 'nvd'], ['Distro advisories', 'distro']]) { const isBad = bad(key); const row = mk('div', 'hr' + (isBad ? ' bad' : '')); const f = fh.find(x => x.source.toLowerCase().includes(key.split(' ')[0])); row.append(icon(isBad ? 'alert' : 'check', 16), mk('span', '', l), mk('small', '', isBad ? 'unreachable this run' : (f && f.source_updated ? 'updated ' + VC.fdt(f.source_updated) : 'ok'))); dh.append(row); }
+    for (const [l, key] of [['CISA KEV', 'cisa kev'], ['CVE Program', 'cve'], ['FIRST EPSS', 'first epss'], ['Exploit feeds', 'exploit-db'], ['NIST NVD', 'nvd'], ['Distro advisories', 'distro'], ['News feeds', 'news feeds'], ['SEC and HHS disclosures', 'sec edgar']]) { const nn = notes.find(n => n.toLowerCase().startsWith(key)) || ''; if (key === 'news feeds' || key === 'sec edgar') { const hb = key === 'news feeds' ? / 0 of /.test(nn) || !nn : /unreachable/.test(nn + (notes.find(n => n.startsWith('HHS')) || '')); const row = mk('div', 'hr' + (hb ? ' bad' : '')); const m = nn.match(/(\d+) of (\d+) reachable/); row.append(icon(hb ? 'alert' : 'check', 16), a('impact.html', l), mk('small', '', !nn ? 'not yet collected' : key === 'news feeds' ? (m ? m[1] + ' of ' + m[2] + ' feeds reachable' : 'ok') : (hb ? 'partly unreachable' : 'ok'))); dh.append(row); continue; } const isBad = bad(key); const row = mk('div', 'hr' + (isBad ? ' bad' : '')); const f = fh.find(x => x.source.toLowerCase().includes(key.split(' ')[0])); row.append(icon(isBad ? 'alert' : 'check', 16), mk('span', '', l), mk('small', '', isBad ? 'unreachable this run' : (f && f.source_updated ? 'updated ' + VC.fdt(f.source_updated) : 'ok'))); dh.append(row); }
     if (ST && ST.stale) dh.append(mk('p', 'err', 'The latest refresh failed; showing the last good data.'));
     const wl = card('Watch list', 'layers', { sub: 'Vendors and products always kept in view.' });
     for (const [n, v] of (S.watch || []).slice(0, 8)) { const r = mk('div', 'wl'); r.append(a('queue.html?q=' + encodeURIComponent(n), n.replace(/\b\w/g, x => x.toUpperCase())), mk('small', 'num', fmt(v) + ' in view')); wl.append(r); }
@@ -201,7 +201,7 @@ function queue(main) {
   };
   const detail = (r) => { const g = mk('div', 'dg'); const d1 = mk('div'); d1.append(mk('h3', '', 'What to do'), mk('p', '', r.action)); if (r.summary) d1.append(mk('p', 'sub', r.summary)); const lk = mk('p'); lk.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;align-items:center'; lk.append(lbtn('Open full page', 'link', VC.cveUrl(r.cve), 'pri'), VC.share(VC.cveUrl(r.cve))); if (VC.safeUrl(r.advisory)) lk.append(VC.link(r.advisory, 'Vendor advisory ↗')); d1.append(lk); const f = VC.fixes(r); if (f) d1.append(f);
     g.append(d1, VC.facts(r), VC.explainer(r, W, false), VC.decodeBlock(r), VC.timeline(r), VC.checks(r)); return g; };
-  const row = (r) => { const d = mk('details', 'qi ' + r.priority); d.id = r.cve; const s = mk('summary'); const p = mk('span'); p.append(VC.pill(r.priority)); const cv = mk('span'); cv.append(mk('span', 'cve', r.cve)); if (VC.isMine(r.first_seen)) { const t = mk('span', 'tag ok', 'New'); cv.append(document.createElement('br'), t); } if (r.feed === 'CISA KEV') cv.append(document.createElement('br'), mk('span', 'tag hot', 'KEV')); if (VC.invHit(r, inv)) cv.append(mk('span', 'tag warm', 'Affects us')); if (r.call && r.call.lead_days != null) { cv.append(document.createElement('br'), mk('span', 'tag ok', 'Called ' + r.call.lead_days + 'd early')); }
+  const row = (r) => { const d = mk('details', 'qi ' + r.priority); d.id = r.cve; const s = mk('summary'); const p = mk('span'); p.append(VC.pill(r.priority)); const cv = mk('span'); cv.append(mk('span', 'cve', r.cve)); if (VC.isMine(r.first_seen)) { const t = mk('span', 'tag ok', 'New'); cv.append(document.createElement('br'), t); } if (r.feed === 'CISA KEV') cv.append(document.createElement('br'), mk('span', 'tag hot', 'KEV')); if (VC.invHit(r, inv)) cv.append(mk('span', 'tag warm', 'Affects us')); if (r.call && r.call.lead_days != null) { cv.append(document.createElement('br'), mk('span', 'tag ok', 'Called ' + r.call.lead_days + 'd early')); } if ((r.news || []).length) cv.append(mk('span', 'tag warm', 'In the news'));
     const af = mk('span'); af.append(mk('b', '', VC.label(r)), mk('div', 'vp', r.title)); const cvss = mk('span', 'num', r.cvss != null && r.cvss !== '' ? String(r.cvss) : '—'); const ex = mk('span'); const ec = VC.isTrue(r.weaponized) ? 'ex active' : r.exploitation === 'active' ? 'ex active' : r.exploitation === 'poc' ? 'ex poc' : 'ex'; ex.append(mk('span', ec, r.exploitation === 'active' ? 'Exploited' : exText(r))); const sl = VC.slaText(r); if (sl) { const e = mk('span', 'sla ' + sl.cls, sl.t); ex.append(e); }
     const cf = mk('span', 'meter' + ((+r.confidence || 0) < 60 ? ' lo' : '')); const m = mk('span'); const mi = mk('i'); mi.style.width = (+r.confidence || 0) + '%'; m.append(mi); cf.append(m, document.createTextNode((+r.confidence || 0) + '%')); const ac = mk('span', 'act wide', r.action);
     s.append(p, cv, af, cvss, ex, cf, ac); d.append(s); d.addEventListener('toggle', () => { if (d.open && !d.dataset.f) { d.dataset.f = 1; d.append(detail(r)); } }); return d; };
@@ -219,7 +219,7 @@ function cve(main) {
   return Promise.all([load, VC.weaknesses()]).then(([r, W]) => {
     if (!r) { header(main, id, 'This CVE is not in the current view. The dashboard keeps CISA KEV entries and notable records from the last 72 hours; older or lower-severity CVEs drop out.'); const p = mk('p'); p.append(VC.link('https://www.cve.org/CVERecord?id=' + id, 'Look it up on cve.org ↗')); main.append(p); return; }
     document.title = id + ' · ' + r.title;
-    const hero = mk('section', 'hero'); const ids = mk('div', 'ids'); ids.append(VC.pill(r.priority), mk('span', 'cve', r.cve), mk('span', 'tag', PNAME[r.priority])); if (r.feed === 'CISA KEV') ids.append(mk('span', 'tag hot', 'CISA KEV')); if (r.ransomware === 'Known') ids.append(mk('span', 'tag hot', 'Ransomware')); if (VC.isTrue(r.weaponized)) ids.append(mk('span', 'tag hot', 'Weaponized')); if (VC.isMine(r.first_seen)) ids.append(mk('span', 'tag ok', 'New since your visit')); if (r.call && r.call.lead_days != null) ids.append(mk('span', 'tag ok', 'Called ' + r.call.lead_days + 'd early')); if (VC.invHit(r)) ids.append(mk('span', 'tag warm', 'Affects your inventory'));
+    const hero = mk('section', 'hero'); const ids = mk('div', 'ids'); ids.append(VC.pill(r.priority), mk('span', 'cve', r.cve), mk('span', 'tag', PNAME[r.priority])); if (r.feed === 'CISA KEV') ids.append(mk('span', 'tag hot', 'CISA KEV')); if (r.ransomware === 'Known') ids.append(mk('span', 'tag hot', 'Ransomware')); if (VC.isTrue(r.weaponized)) ids.append(mk('span', 'tag hot', 'Weaponized')); if (VC.isMine(r.first_seen)) ids.append(mk('span', 'tag ok', 'New since your visit')); if (r.call && r.call.lead_days != null) ids.append(mk('span', 'tag ok', 'Called ' + r.call.lead_days + 'd early')); if ((r.news || []).length) ids.append(mk('span', 'tag warm', 'In the news')); if (VC.invHit(r)) ids.append(mk('span', 'tag warm', 'Affects your inventory'));
     const sp = mk('span'); sp.style.flex = '1'; ids.append(sp, VC.share(VC.cveUrl(r.cve)), lbtn('Back to queue', null, 'queue.html'));
     hero.append(ids, mk('h1', '', r.title));
     const sub = mk('p', 'sub'); sub.append(document.createTextNode(VC.label(r) + ' · ')); sub.append(a('platform.html?p=' + VC.slug(r.platform), r.platform || '—')); sub.append(document.createTextNode(' · published ' + VC.dfmt(r.published))); hero.append(sub);
@@ -236,6 +236,7 @@ function cve(main) {
     const c2 = card('Understand it', 'book', { color: 'var(--g)' }); const d2 = mk('div', 'dg'); d2.style.padding = '0'; d2.append(VC.explainer(r, W, true), VC.decodeBlock(r)); c2.append(d2);
     const c3 = card('Timeline', 'clock', { color: 'var(--a)' }); const d3b = mk('div', 'dg'); d3b.style.padding = '0'; d3b.append(VC.timeline(r)); const f = VC.fixes(r); if (f) d3b.append(f); c3.append(d3b);
     g.append(c1, c2, c3); main.append(g);
+    if ((r.news || []).length) { const nc = card('In the news', 'radar', { color: 'var(--c2)', more: ['All impact news', 'impact.html#news'], sub: 'Headlines from reputable outlets and government advisories that name this CVE.' }); for (const n of r.news) { const it = mk('div', 'ns'); const top = mk('div', 'nt'); top.append(mk('span', 'tag ' + KIND_CLS[n.kind], KIND_LBL[n.kind])); if (n.outlets > 1) top.append(mk('span', 'tag ok', n.outlets + ' outlets')); top.append(mk('span', 'sub', n.source + ' · ' + VC.fdt(n.date))); const h = mk('h3'); h.append(VC.link(n.link, n.title)); it.append(top, h); nc.append(it); } g.after(nc); }
   });
 }
 
@@ -334,6 +335,69 @@ function threatMap(host) {
     c.append(legend([['var(--r)', 'P1 exploited'], ['var(--a)', 'P2 this week'], ['transparent', 'White ring: weaponized code'], ['transparent', 'Pulsing: new since your last visit']]));
     c.querySelectorAll('.leg i').forEach((i, k) => { if (k === 2) i.style.cssText = 'border:2px solid var(--ink);border-radius:50%'; if (k === 3) i.style.cssText = 'border:2px solid var(--c2);border-radius:50%;opacity:.6'; });
   });
+}
+
+/* ====================== IMPACT ====================== */
+const KIND_LBL = { incident: 'Incident', vulnerability: 'Vulnerability', advisory: 'Government advisory', other: 'Other' };
+const KIND_CLS = { incident: 'hot', vulnerability: 'warm', advisory: 'ok', other: '' };
+const big = (n) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' million' : n >= 1e3 ? Math.round(n / 1e3) + ',' + String(n % 1e3).padStart(3, '0') : String(n);
+function impactPage(main) {
+  header(main, 'Impact', 'Who has been hit and how badly: official breach disclosures, plus headlines from reputable security outlets and government advisories, linked to the vulnerabilities on this site.');
+  return Promise.all([VC.data('impact.json'), VC.dataOr('vulns.json')]).then(([M, V]) => {
+    const inView = new Set(((V && V.rows) || []).map(r => r.cve)); const today = VC.today();
+    const ago = (d, n) => { const x = new Date(today + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - n); return d >= x.toISOString().slice(0, 10); };
+    const sec30 = M.sec.filter(r => !r.update && ago(r.filed, 30)), hhs30 = M.hhs.filter(r => ago(r.submitted, 30));
+    const st7 = M.stories.filter(s => s.kind === 'incident' && ago(s.last.slice(0, 10), 7)), linked = M.stories.filter(s => s.cves.some(c => inView.has(c)));
+    const k = mk('div', 'kpis'); const tile = (l, v, ic, col, href) => { const t = kpi(l, v, ic, col, href, null); return t; };
+    k.append(tile('Material cyber incidents filed with the SEC, 30 days', sec30.length, 'doc', 'var(--r)', '#disclosures'), tile('US healthcare breaches reported to HHS, 30 days', hhs30.length, 'alert', 'var(--a)', '#disclosures'),
+      tile('People affected in those healthcare breaches', d3.sum(hhs30, r => r.individuals), 'layers', 'var(--v)', '#disclosures'), tile('Incident stories in the news, 7 days', st7.length, 'radar', 'var(--c2)', '#news'), tile('News stories naming a vulnerability in view', linked.length, 'link', 'var(--g)', '#news'));
+    k.children[2].querySelector('b').textContent = (() => { const n = d3.sum(hhs30, r => r.individuals); return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : fmt(n); })();
+    main.append(k);
+
+    /* official disclosures */
+    const dc = card('Official disclosures', 'doc', { id: 'disclosures', color: 'var(--r)', sub: 'Filed by the organisations themselves with a regulator. These are the most reliable record of who was hit and, where the regulator asks for it, how many people.' }); main.append(dc);
+    const tabs = mk('div', 'bar'); const body = mk('div'); dc.append(tabs, body); let tab = 'sec';
+    const tb = (t, l) => { const b = mk('button', 'chip', l); b.type = 'button'; b.setAttribute('aria-pressed', String(tab === t)); b.addEventListener('click', () => { tab = t; tabs.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paintD(); }); return b; };
+    tabs.append(tb('sec', 'SEC filings: public companies (' + M.sec.length + ')'), tb('hhs', 'HHS: US healthcare (' + M.hhs.length + ')'));
+    const paintD = () => { body.replaceChildren(); const t = mk('table', 'tbl'); const th = mk('tr');
+      if (tab === 'sec') { body.append(mk('p', 'sub', 'Form 8-K, Item 1.05: a US public company must file within four business days of deciding a cybersecurity incident is material. The filing describes the incident and its impact in the company\'s own words. Last 120 days.'));
+        for (const h of ['Company', 'Filed', 'Filing', '']) th.append(mk('th', '', h)); t.append(th);
+        for (const r of M.sec) { const tr = mk('tr'); const c1 = mk('td'); c1.append(mk('b', '', r.company)); if (r.ticker) c1.append(mk('span', 'sub', ' ' + r.ticker)); const c3 = mk('td'); c3.append(mk('span', 'tag ' + (r.update ? '' : 'hot'), r.update ? 'Update (' + r.form + ')' : 'Initial report')); const c4 = mk('td'); c4.append(VC.link(r.url, 'Read the filing ↗')); tr.append(c1, mk('td', '', VC.dfmt(r.filed)), c3, c4); t.append(tr); }
+        if (!M.sec.length) { const tr = mk('tr'); const td = mk('td', 'empty', 'No Item 1.05 filings found in this period.'); td.colSpan = 4; tr.append(td); t.append(tr); } }
+      else { body.append(mk('p', 'sub', 'Breaches of health information affecting 500 or more people, reported to the US Department of Health and Human Services. Last 90 days, largest first.'));
+        for (const h of ['Organisation', 'People affected', 'Reported', 'Type', 'Where']) th.append(mk('th', h === 'People affected' ? 'r' : '', h)); t.append(th);
+        for (const r of [...M.hhs].sort((x, y) => y.individuals - x.individuals)) { const tr = mk('tr'); const c1 = mk('td'); c1.append(mk('b', '', r.entity), mk('div', 'sub', [r.entity_type, r.state].filter(Boolean).join(' · '))); const n = mk('td', 'r num', fmt(r.individuals)); if (r.individuals >= 100000) n.style.color = 'var(--r)'; tr.append(c1, n, mk('td', '', VC.dfmt(r.submitted)), mk('td', '', r.breach_type), mk('td', 'sub', r.location)); t.append(tr); }
+        if (!M.hhs.length) { const tr = mk('tr'); const td = mk('td', 'empty', 'No reports read from the HHS portal yet.'); td.colSpan = 5; tr.append(td); t.append(tr); }
+        const p = mk('p', 'sub'); p.append(VC.link('https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf', 'Full HHS breach portal ↗')); body.append(p); }
+      const w = mk('div', 'scroll'); w.append(t); body.insertBefore(w, body.lastChild && tab === 'hhs' ? body.lastChild : null); };
+    paintD();
+
+    /* news */
+    const nc = card('In the news', 'radar', { id: 'news', sub: 'Headlines from reputable outlets and government advisories over the last 30 days. Stories about the same event are grouped; more outlets means better corroborated. Only headlines and links are shown: read the full reporting at the source.' }); main.append(nc);
+    const nb = mk('div', 'bar'); const list = mk('div', 'nlist'); nc.append(nb, list); let nk = 'incident', nq = '', lim = 40;
+    const kinds = [['all', 'All'], ['incident', 'Incidents'], ['vulnerability', 'Vulnerabilities'], ['advisory', 'Government advisories'], ['linked', 'Naming a CVE in view']];
+    for (const [v, l] of kinds) { const n = v === 'all' ? M.stories.length : v === 'linked' ? linked.length : M.stories.filter(s => s.kind === v).length; const b = mk('button', 'chip', l + ' (' + n + ')'); b.type = 'button'; b.dataset.k = v; b.setAttribute('aria-pressed', String(nk === v)); b.addEventListener('click', () => { nk = v; lim = 40; nb.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === v))); paintN(); }); nb.append(b); }
+    const qi = mk('input', 'q'); qi.type = 'search'; qi.placeholder = 'Filter headlines'; qi.setAttribute('aria-label', 'Filter headlines'); qi.addEventListener('input', () => { nq = qi.value.trim().toLowerCase(); lim = 40; paintN(); }); nb.append(qi);
+    const more = btn('Show more', null, () => { lim += 40; paintN(); }); more.style.margin = '10px auto 0'; more.style.display = 'flex'; nc.append(more);
+    const paintN = () => { list.replaceChildren(); const S = M.stories.filter(s => (nk === 'all' || (nk === 'linked' ? s.cves.some(c => inView.has(c)) : s.kind === nk)) && (!nq || s.articles.some(a => a.title.toLowerCase().includes(nq)) || s.cves.some(c => c.toLowerCase().includes(nq)) || (s.vendors || []).some(v => v.toLowerCase().includes(nq))));
+      if (!S.length) list.append(mk('p', 'empty', M.stories.length ? 'No stories match.' : 'No news collected yet. Stories appear after the next refresh.'));
+      for (const s of S.slice(0, lim)) { const it = mk('article', 'ns'); const top = mk('div', 'nt'); top.append(mk('span', 'tag ' + KIND_CLS[s.kind], KIND_LBL[s.kind])); if (s.outlets > 1) top.append(mk('span', 'tag ok', s.outlets + ' outlets')); if (s.scope) top.append(mk('span', 'tag hot', 'Headline: ' + big(s.scope.count) + ' ' + s.scope.unit)); top.append(mk('span', 'sub', VC.fdt(s.last)));
+        const h = mk('h3'); h.append(VC.link(s.articles[0].link, s.title)); const src = mk('div', 'nsrc'); for (const a of s.articles.slice(0, 6)) { const l = VC.link(a.link, a.source); l.title = a.title; src.append(l); } if (s.articles.length > 6) src.append(mk('span', 'sub', '+' + (s.articles.length - 6) + ' more'));
+        const tg = mk('div', 'ntg'); for (const c of s.cves.slice(0, 6)) { if (inView.has(c)) tg.append(cveA(c)); else tg.append(VC.link('https://www.cve.org/CVERecord?id=' + c, c)); } for (const v of s.vendors || []) tg.append(a('vendors.html#' + encodeURIComponent(v), v, 'tag'));
+        it.append(top, h, src); if (tg.childNodes.length) it.append(tg); list.append(it); }
+      more.hidden = S.length <= lim; };
+    paintN();
+
+    /* sources + method */
+    const g = mk('div', 'grid2'); main.append(g);
+    const sc = card('Sources', 'pulse', { color: 'var(--g)', sub: 'Refreshed with the rest of the site every 2 hours. A source that fails keeps its last good data.' }); const t = mk('table', 'tbl'); const th = mk('tr'); for (const x of ['Source', 'Type', 'Items this run']) th.append(mk('th', x === 'Items this run' ? 'r' : '', x)); t.append(th);
+    for (const s of M.sources) { const tr = mk('tr'); const c1 = mk('td'); c1.append(VC.link(s.url, s.source)); const c3 = mk('td', 'r'); c3.append(s.ok ? document.createTextNode(fmt(s.items)) : mk('span', 'tag warm', 'unreachable')); tr.append(c1, mk('td', 'sub', { news: 'News outlet', advisory: 'Government', disclosure: 'Regulator' }[s.kind] || s.kind), c3); t.append(tr); }
+    const w = mk('div', 'scroll'); w.append(t); sc.append(w); g.append(sc);
+    const mc = card('How this section works', 'info'); const ul = mk('ul'); ul.style.cssText = 'margin:0;padding-left:18px;font-size:13px;display:grid;gap:6px';
+    for (const x of ['Impact numbers come from regulators\' records (HHS) or are quoted from the headline itself and labelled "Headline". Nothing is estimated or extracted from article text.', 'SEC filings cover US public companies only and rarely state a number of people affected; read the filing for the company\'s own description.', 'HHS covers US healthcare organisations reporting breaches of 500 or more people.', 'Headlines are grouped when they mention the same CVE or are very similar within four days. The grouping is automatic and can occasionally merge or split stories.', 'Ransomware gangs\' leak-site victim lists are deliberately not used: they are criminals\' unverified claims about named organisations.', 'A news story never changes a vulnerability\'s priority. Stories that name a CVE are shown on that CVE\'s page.']) ul.append(mk('li', '', x));
+    mc.append(ul); g.append(mc);
+    if (location.hash) { const el = document.querySelector(location.hash); if (el) el.scrollIntoView(); }
+  }).catch(() => { main.append(mk('p', 'empty', 'Impact data is not available yet. It appears after the next refresh.')); });
 }
 
 /* ====================== PLATFORMS ====================== */
@@ -505,7 +569,7 @@ function vendorsPage(main) {
       const t = mk('table', 'tbl'); const th = mk('tr');
       for (const [key, l, num] of COLS) { const h = mk('th', num ? 'r' : ''); const b = mk('button', 'sortb', l + (sortK === key ? (dir < 0 ? ' ▼' : ' ▲') : '')); b.type = 'button'; b.addEventListener('click', () => { if (sortK === key) dir = -dir; else { sortK = key; dir = key === 'vendor' || key === 'median_days' ? 1 : -1; } render(); }); h.append(b); h.setAttribute('aria-sort', sortK === key ? (dir < 0 ? 'descending' : 'ascending') : 'none'); th.append(h); }
       t.append(th); const mx = d3.max(V.rows, r => r.kev_24m) || 1;
-      rows.slice(0, 150).forEach((r, i) => { const tr = mk('tr', 'lnk'); const v = mk('td'); v.append(mk('b', '', r.vendor), mk('div', 'sub', r.platform)); const k24 = mk('td', 'r'); const tr12 = r.kev_12m - r.kev_prior_12m; k24.append(mk('b', 'num', fmt(r.kev_24m))); const bb = mk('div'); bb.style.cssText = 'height:4px;border-radius:2px;margin-top:4px;background:var(--a);width:' + Math.max(2, 100 * r.kev_24m / mx) + '%;margin-left:auto'; k24.append(bb); if (r.kev_12m || r.kev_prior_12m) k24.append(mk('div', 'sub ' + (tr12 > 0 ? 'od' : ''), (tr12 > 0 ? '▲ ' : tr12 < 0 ? '▼ ' : '') + r.kev_12m + ' vs ' + r.kev_prior_12m + ' prior year'));
+      rows.slice(0, 150).forEach((r, i) => { const tr = mk('tr', 'lnk'); const v = mk('td'); v.append(mk('b', '', r.vendor), mk('div', 'sub', r.platform)); if (r.news_count) v.append(mk('span', 'tag warm', r.news_count + ' in the news')); const k24 = mk('td', 'r'); const tr12 = r.kev_12m - r.kev_prior_12m; k24.append(mk('b', 'num', fmt(r.kev_24m))); const bb = mk('div'); bb.style.cssText = 'height:4px;border-radius:2px;margin-top:4px;background:var(--a);width:' + Math.max(2, 100 * r.kev_24m / mx) + '%;margin-left:auto'; k24.append(bb); if (r.kev_12m || r.kev_prior_12m) k24.append(mk('div', 'sub ' + (tr12 > 0 ? 'od' : ''), (tr12 > 0 ? '▲ ' : tr12 < 0 ? '▼ ' : '') + r.kev_12m + ' vs ' + r.kev_prior_12m + ' prior year'));
         const rw = mk('td', 'r', r.ransomware ? r.ransomware + ' (' + Math.round(100 * r.ransomware / r.kev_total) + '%)' : '0'); if (r.ransomware) rw.style.color = 'var(--r)';
         const md = mk('td', 'r', r.median_days == null ? '—' : (r.median_days <= 0 ? 'At disclosure' : Math.round(r.median_days) + ' days')); md.append(mk('div', 'sub', r.timed ? r.timed + ' timed' : 'no recent data'));
         const ad = mk('td', 'r', r.timed ? Math.round(100 * r.at_disclosure_pct) + '%' : '—');
@@ -514,7 +578,7 @@ function vendorsPage(main) {
         tr.append(v, k24, mk('td', 'r num', fmt(r.kev_total)), rw, md, ad, pr, cw); t.append(tr);
         const dr = mk('tr'); dr.hidden = open !== r.vendor; const dc = mk('td'); dc.colSpan = COLS.length; dc.style.background = 'rgba(56,189,248,.04)';
         tr.addEventListener('click', (e) => { if (e.target.closest('a')) return; open = open === r.vendor ? null : r.vendor; dr.hidden = open !== r.vendor; if (!dr.hidden && !dc.dataset.f) fill(); });
-        const fill = () => { dc.dataset.f = 1; const p = mk('p', 'sub', 'In KEV since ' + VC.dfmt(r.first_added) + ' · latest ' + VC.dfmt(r.last_added) + ' · most often ' + r.top_product + (r.repeat_cwes ? ' · ' + r.repeat_cwes + ' weakness type(s) repeated 3+ times' : '')); dc.append(p);
+        const fill = () => { dc.dataset.f = 1; if ((r.news || []).length) { const nh = mk('div', 'vnews'); nh.append(mk('b', '', 'In the news (' + r.news_count + ' in 30 days): ')); for (const n of r.news) { const l = VC.link(n.link, n.title); l.title = n.source; nh.append(l); } const al = a('impact.html#news', 'More on the Impact page'); nh.append(al); dc.append(nh); } const p = mk('p', 'sub', 'In KEV since ' + VC.dfmt(r.first_added) + ' · latest ' + VC.dfmt(r.last_added) + ' · most often ' + r.top_product + (r.repeat_cwes ? ' · ' + r.repeat_cwes + ' weakness type(s) repeated 3+ times' : '')); dc.append(p);
           if (!r.recent.length) { dc.append(mk('p', 'empty', 'Nothing added in the last 24 months.')); return; }
           const it = mk('table', 'tbl'); const h = mk('tr'); for (const x of ['CVE', 'Product', 'Added to KEV', 'Days after disclosure', 'Weakness', '']) h.append(mk('th', '', x)); it.append(h);
           for (const [cv, prod, add, rans, cwe, days] of r.recent) { const rr = mk('tr'); const c1 = mk('td'); c1.append(cveA(cv)); rr.append(c1, mk('td', '', prod), mk('td', '', VC.dfmt(add)), mk('td', 'r', days == null ? '—' : days <= 0 ? 'At disclosure' : String(days))); const c5 = mk('td'); if (cwe) c5.append(a('learn.html#' + cwe, cwe)); rr.append(c5); const c6 = mk('td'); if (rans) c6.append(mk('span', 'tag hot', 'Ransomware')); rr.append(c6); it.append(rr); }
@@ -522,6 +586,7 @@ function vendorsPage(main) {
         if (!dr.hidden) fill(); dr.append(dc); t.append(dr); });
       if (!rows.length) { const tr = mk('tr'); const td = mk('td', 'empty', 'No vendors match.'); td.colSpan = COLS.length; tr.append(td); t.append(tr); }
       wrap.replaceChildren(t); };
+    const hv = decodeURIComponent(location.hash.slice(1)); if (hv) { const hit = V.rows.find(r => r.vendor === hv); if (hit) { open = hit.vendor; qi.value = hit.vendor; } }
     qi.addEventListener('input', render); ps.addEventListener('change', render); render();
     const n = card('How to read this', 'info'); const ul = mk('ul'); ul.style.cssText = 'margin:0;padding-left:18px;font-size:13px;display:grid;gap:6px';
     for (const x of ['Counts are vulnerabilities in CISA\'s Known Exploited Vulnerabilities catalog, grouped by the vendor name CISA uses.', 'Big vendors ship more products, so they appear more. Compare the timing and ransomware columns, and the trend, not just the totals.', 'Days to exploitation run from the CVE\'s public disclosure to CISA confirming exploitation. "At disclosure" means exploitation was confirmed on or before the day it was disclosed (a zero-day). Only vulnerabilities disclosed since ' + VC.dfmt(V.timing_from) + ' are timed, because CISA\'s catalog launched with a backlog of older ones.', 'Patch release dates are not published in a consistent, free, machine-readable form, so this table does not rank how fast vendors ship fixes.']) ul.append(mk('li', '', x));
@@ -529,6 +594,6 @@ function vendorsPage(main) {
   });
 }
 
-const PAGES = { home, queue, cve, threats, track, vendors: vendorsPage, platforms, platform, briefings, learn, about };
+const PAGES = { home, queue, cve, threats, impact: impactPage, track, vendors: vendorsPage, platforms, platform, briefings, learn, about };
 VC.boot((main) => (PAGES[document.body.dataset.page] || home)(main));
 })();
