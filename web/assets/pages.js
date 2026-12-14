@@ -245,15 +245,8 @@ function threats(main) {
   return Promise.all([VC.data('summary.json'), VC.dataOr('insights.json'), VC.dataOr('intake.json'), VC.dataOr('history.json')]).then(([S, I, IN, H]) => {
     const T = S.ticker || []; if (T.length) { const tk = mk('div', 'tick'); tk.append(mk('span', 'tl', 'EXPLOITED')); const tv = mk('div', 'tv'); const tr = mk('div', 'tr'); for (let k = 0; k < 2; k++) for (const r of T) { const s = mk('a'); s.href = VC.cveUrl(r.cve); s.style.cssText = 'color:var(--ink);text-decoration:none'; s.append(mk('b', '', r.cve), document.createTextNode(VC.label(r))); tr.append(s); } tv.append(tr); tk.append(tv); main.append(tk); }
     const ins = card('Insights', 'bulb', { id: 'insights', color: 'var(--a)', sub: 'Patterns computed from the last 12 months of CISA KEV and the current view.' }); const ib = mk('div', 'ins'); for (const x of (I && I.rows) || []) { const d = mk('div', 'in'); d.append(mk('h3', '', x.title), mk('b', '', x.value), mk('p', '', x.text)); if (x.link) d.append(a(x.link, 'Explore →')); ib.append(d); } ins.append(ib); main.append(ins);
+    const tmHost = mk('div'); main.append(tmHost); threatMap(tmHost);
     const g = mk('div', 'grid2'); main.append(g);
-    /* radar */
-    const rc = card('Exploitation radar', 'radar', { color: 'var(--r)', sub: 'Each blip is a P1 (red) or P2 (amber) vulnerability, grouped by platform. Closer to the centre means higher CVSS.' }); const rd = mk('div', 'radar'); rc.append(rd); g.append(rc);
-    const R = S.radar || []; const plats = [...new Set(R.map(r => r.platform))]; const ns = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(ns, 'svg'); sv.setAttribute('viewBox', '-110 -110 220 220'); sv.setAttribute('role', 'img'); sv.setAttribute('aria-label', 'Radar of P1 and P2 vulnerabilities'); const sww = mk('div', 'sweepw'); sww.append(mk('div', 'sweep')); rd.append(sww, sv); const tip = VC.tip(rd);
-    const sel = d3.select(sv); for (const rr of [25, 50, 75, 100]) sel.append('circle').attr('class', 'rg').attr('r', rr); plats.forEach((p, i) => { const ang = 2 * Math.PI * i / plats.length - Math.PI / 2; sel.append('line').attr('class', 'rg').attr('x1', 0).attr('y1', 0).attr('x2', 100 * Math.cos(ang)).attr('y2', 100 * Math.sin(ang)); });
-    const hsh = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967295; };
-    for (const r of R) { const i = plats.indexOf(r.platform); const span = 2 * Math.PI / Math.max(1, plats.length); const ang = -Math.PI / 2 + span * i + span * (.15 + .7 * hsh(r.cve)); const cv = +r.cvss || 0; const rad = cv ? Math.min(90, 12 + (10 - Math.min(10, cv)) * 22 + hsh(r.cve + 'r') * 10) : 85 + hsh(r.cve + 'r') * 8; const col = r.priority === 'P1' ? 'var(--r)' : 'var(--a)';
-      sel.append('circle').attr('class', 'bp').attr('cx', rad * Math.cos(ang)).attr('cy', rad * Math.sin(ang)).attr('r', r.priority === 'P1' ? 3.6 : 2.8).style('fill', col).style('color', col).attr('tabindex', 0).on('pointerenter', (e) => { const [x, y] = d3.pointer(e, rd); tip.show([r.cve, r.title, r.platform + ' · CVSS ' + (r.cvss ?? '—')], x, y + 10); }).on('pointerleave', () => tip.hide()).on('click', () => { location.href = VC.cveUrl(r.cve); }); }
-    rc.append(legend([['var(--r)', 'P1 exploited (' + R.filter(r => r.priority === 'P1').length + ')'], ['var(--a)', 'P2 this week (' + R.filter(r => r.priority === 'P2').length + ')']]));
     /* intake pulse */
     const pc = card('New CVE records, last 72 hours', 'pulse', { color: 'var(--g)', sub: 'Records published by every CNA, per hour, by severity.' }); const ph = mk('div'); pc.append(ph, legend([['var(--r)', 'Critical'], ['var(--a)', 'High'], ['var(--c2)', 'Medium/low'], ['var(--un)', 'Not scored']])); g.append(pc);
     const ir = (IN && IN.rows) || []; VC.barChart(ph, ir.map(h => { const d = new Date(h.hour); return { segs: [[h.critical, 'var(--r)'], [h.high, 'var(--a)'], [h.medium_low, 'var(--c2)'], [h.unscored, 'var(--un)']], label: d.getHours() === 0 ? d3.timeFormat('%b %-d')(d) : '', lines: [d3.timeFormat('%b %-d, %-I %p')(d), h.total + ' records', h.critical + ' critical · ' + h.high + ' high'] }; }), { h: 230, pad: .1, aria: 'New CVE records per hour' });
@@ -265,6 +258,81 @@ function threats(main) {
     const hc = card('Daily trend', 'trend', { sub: 'One point per day since tracking began.' }); main.append(hc); const hr = (H && H.rows) || [];
     if (hr.length < 2) hc.append(mk('p', 'empty', 'Trend lines appear once there are two days of history. Today: ' + (hr[0] ? hr[0].p1 + ' P1 exploited, ' + hr[0].overdue + ' past deadline, ' + hr[0].weaponized + ' weaponized.' : 'no data yet.')));
     else { const hh = mk('div'); hc.append(hh, legend([['var(--r)', 'P1 exploited'], ['var(--a)', 'Past deadline'], ['var(--c2)', 'Weaponized']])); const pts = (k) => hr.map(d => ({ x: new Date(d.date + 'T12:00:00'), y: +d[k] || 0 })); VC.lineChart(hh, [{ name: 'P1', color: 'var(--r)', pts: pts('p1') }, { name: 'Past deadline', color: 'var(--a)', pts: pts('overdue') }, { name: 'Weaponized', color: 'var(--c2)', pts: pts('weaponized') }], { h: 220, aria: 'Daily P1, past-deadline and weaponized counts' }); }
+  });
+}
+
+/* ====================== THREAT MAP ====================== */
+// Sectors = platforms (sized by their P1+P2 count); distance from the centre = time left before the deadline
+// (overdue sits in the middle); dot size = EPSS. New since your last visit pulses.
+const SHORT_M = { 'Windows & Microsoft': 'Microsoft', 'Virtualization, cloud & containers': 'Cloud & VMs', 'Network & edge devices': 'Network & edge', 'Open-source libraries': 'Open source', 'WordPress & web CMS': 'WordPress & CMS', 'Linux distributions': 'Linux distros', 'Android & mobile': 'Mobile', 'Enterprise software': 'Enterprise' };
+const SHORT_S = { ...SHORT_M, 'Network & edge devices': 'Network', 'Enterprise software': 'Enterprise', 'Industrial & OT': 'OT', 'WordPress & web CMS': 'Web CMS', 'Other vendors': 'Other', 'Linux kernel': 'Linux', 'Virtualization, cloud & containers': 'Cloud' };
+function threatMap(host) {
+  const c = card('Threat map', 'radar', { id: 'threat-map', color: 'var(--r)', sub: 'Every P1 and P2 vulnerability in view. Each slice is a platform. The closer to the centre, the less time is left before the deadline: overdue items sit in the middle. Bigger dots are more likely to be exploited (EPSS).' });
+  host.append(c);
+  const bar = mk('div', 'bar'); const wrap = mk('div', 'tmw'); const map = mk('div', 'tmap'); const side = mk('div', 'tms'); wrap.append(map, side); c.append(bar, wrap);
+  const live = mk('p', 'sr'); live.setAttribute('aria-live', 'polite'); c.append(live);
+  const today = VC.today();
+  const opt = { P1: true, P2: true, weap: false, mine: false };
+  return VC.data('vulns.json').then(V => {
+    const all = V.rows.filter(r => r.priority === 'P1' || r.priority === 'P2');
+    const chip = (t, k) => { const b = mk('button', 'chip', t); b.type = 'button'; b.setAttribute('aria-pressed', String(opt[k])); b.addEventListener('click', () => { opt[k] = !opt[k]; b.setAttribute('aria-pressed', String(opt[k])); draw(); }); return b; };
+    bar.append(chip('P1 exploited (' + all.filter(r => r.priority === 'P1').length + ')', 'P1'), chip('P2 this week (' + all.filter(r => r.priority === 'P2').length + ')', 'P2'), chip('Weaponized only', 'weap'));
+    if (VC.lastVisit) bar.append(chip('New since last visit', 'mine'));
+    const daysLeft = (r) => r.sla_due ? VC.daysTo(r.sla_due) : 99;
+    // distance bands: overdue / 3 days / 7 days / 30 days / later (fractions of the radius)
+    const BANDS = [[-30, 0, .04, .20], [0, 3, .22, .42], [3, 7, .44, .62], [7, 30, .64, .84], [30, 120, .86, .97]];
+    const rOf = (d) => { const b = BANDS.find(b => d < b[1]) || BANDS[BANDS.length - 1]; const t = Math.max(0, Math.min(1, (Math.max(d, b[0]) - b[0]) / (b[1] - b[0]))); return b[2] + (b[3] - b[2]) * t; };
+    let nodes = [], order = [], focusI = -1, sel = null;
+    const card2 = mk('div', 'tmc'); side.append(card2);
+    const showCard = (r) => { card2.replaceChildren(); if (!r) { card2.append(mk('h3', '', 'Hover or tap a dot'), mk('p', 'sub', 'Use the arrow keys to step through them when the map has focus; Enter opens the vulnerability.')); return; }
+      const ids = mk('div', 'ids'); ids.append(VC.pill(r.priority), cveA(r.cve)); if (VC.isMine(r.first_seen)) ids.append(mk('span', 'tag ok', 'New')); if (VC.isTrue(r.weaponized)) ids.append(mk('span', 'tag hot', 'Weaponized')); if (r.ransomware === 'Known') ids.append(mk('span', 'tag hot', 'Ransomware'));
+      const sl = VC.slaText(r); const dl = mk('dl', 'kv'); for (const [k, v] of [['Affected', VC.label(r)], ['Platform', r.platform], ['Deadline', sl ? sl.t + ' (' + VC.dfmt(r.sla_due) + ')' : '—'], ['Exploitation', exText(r)], ['EPSS', VC.pct(r.epss === '' ? null : r.epss)], ['CVSS', r.cvss ?? '—']]) dl.append(mk('dt', '', k), mk('dd', k === 'Deadline' && sl ? sl.cls : '', String(v)));
+      card2.append(ids, mk('h3', '', r.title), dl, mk('p', 'act', r.action), lbtn('Open full page', 'link', VC.cveUrl(r.cve), 'pri')); };
+    const listBox = mk('div', 'tml'); side.append(listBox);
+    const draw = () => {
+      const rows = all.filter(r => opt[r.priority] && (!opt.weap || VC.isTrue(r.weaponized)) && (!opt.mine || VC.isMine(r.first_seen)));
+      map.replaceChildren(); const W = Math.min(map.clientWidth || 600, 760), narrow = W < 520, Hh = Math.min(W, 620), R = Math.min(Hh / 2 - 26, W / 2 - (narrow ? 58 : 132)), cx = W / 2, cy = Hh / 2;
+      const svg = d3.select(map).append('svg').attr('width', W).attr('height', Hh).attr('viewBox', [0, 0, W, Hh]).attr('role', 'application').attr('aria-label', 'Threat map: ' + rows.length + ' vulnerabilities. Use the arrow keys to move between them and Enter to open one.').attr('tabindex', 0);
+      // sectors sized by count, with a minimum so small platforms stay clickable
+      const plats = d3.rollups(rows, v => v.length, r => r.platform || 'Other vendors').sort((a, b) => b[1] - a[1]);
+      const minA = 0.22, tot = d3.sum(plats, p => p[1]) || 1, spare = 2 * Math.PI - minA * plats.length;
+      let a0 = -Math.PI / 2; const sect = plats.map(([p, n]) => { const span = minA + Math.max(0, spare) * n / tot; const s = { p, n, a0, a1: a0 + span }; a0 += span; return s; });
+      const g = svg.append('g').attr('transform', `translate(${cx},${cy})`);
+      // overdue core and band rings
+      g.append('circle').attr('r', R * .21).attr('class', 'tm-core');
+      for (const [lbl, f] of [['3 days', .43], ['7 days', .63], ['30 days', .85], ['', .975]]) { g.append('circle').attr('r', R * f).attr('class', 'tm-ring'); if (lbl) g.append('text').attr('class', 'tm-rl').attr('x', 4).attr('y', -R * f + 11).text(lbl); }
+      g.append('text').attr('class', 'tm-rl tm-od').attr('text-anchor', 'middle').attr('y', 4).text('OVERDUE');
+      const arc = d3.arc();
+      sect.forEach((s, i) => { g.append('path').attr('class', 'tm-sec' + (i % 2 ? ' alt' : '')).attr('d', arc({ innerRadius: R * .21, outerRadius: R * .975, startAngle: s.a0 + Math.PI / 2, endAngle: s.a1 + Math.PI / 2 }));
+        g.append('line').attr('class', 'tm-ring').attr('x1', R * .21 * Math.cos(s.a0)).attr('y1', R * .21 * Math.sin(s.a0)).attr('x2', R * .975 * Math.cos(s.a0)).attr('y2', R * .975 * Math.sin(s.a0));
+        const m = (s.a0 + s.a1) / 2, lx = (R + 16) * Math.cos(m), ly = (R + 16) * Math.sin(m); const short = (narrow ? SHORT_S : SHORT_M)[s.p] || s.p;
+        const lab = short; const t = g.append('a').attr('href', 'platform.html?p=' + VC.slug(s.p)).append('text').attr('class', 'tm-pl').attr('x', lx).attr('y', ly).attr('dy', '.35em').attr('text-anchor', Math.abs(Math.cos(m)) < .25 ? 'middle' : Math.cos(m) > 0 ? 'start' : 'end').text(lab + ' ' + s.n); t.append('title').text(s.p + ': ' + s.n + ' P1/P2'); });
+      // nodes: target position, then a short collision pass that keeps dots inside their slice
+      const hsh = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967295; };
+      const bySec = new Map(sect.map(s => [s.p, s]));
+      nodes = rows.map(r => { const s = bySec.get(r.platform || 'Other vendors'); const d = daysLeft(r); const rad = R * rOf(d); const ang = s.a0 + (s.a1 - s.a0) * (.12 + .76 * hsh(r.cve)); const size = (narrow ? 3 : 3.6) + (narrow ? 6 : 9) * Math.sqrt(Math.max(0, +r.epss || 0)); return { r, s, size, tx: rad * Math.cos(ang), ty: rad * Math.sin(ang), x: rad * Math.cos(ang), y: rad * Math.sin(ang), rad }; });
+      const sim = d3.forceSimulation(nodes).force('x', d3.forceX(n => n.tx).strength(.35)).force('y', d3.forceY(n => n.ty).strength(.35)).force('c', d3.forceCollide(n => n.size + 1)).stop();
+      for (let i = 0; i < 160; i++) { sim.tick(); for (const n of nodes) { let a = Math.atan2(n.y, n.x); if (a < n.s.a0 - 1e-9) a += 2 * Math.PI; if (a > n.s.a1 + 2 * Math.PI) a -= 2 * Math.PI; const pad = Math.min(.06, (n.s.a1 - n.s.a0) / 4); const ca = Math.max(n.s.a0 + pad, Math.min(n.s.a1 - pad, a > n.s.a1 ? a - 2 * Math.PI : a)); const d = Math.max(R * .03, Math.min(R * .965, Math.hypot(n.x, n.y))); n.x = d * Math.cos(ca); n.y = d * Math.sin(ca); } }
+      const tip = VC.tip(map);
+      const dots = g.append('g'); const col = (r) => r.priority === 'P1' ? 'var(--r)' : 'var(--a)';
+      for (const n of nodes) { if (VC.isMine(n.r.first_seen)) dots.append('circle').attr('class', 'tm-pulse').attr('cx', n.x).attr('cy', n.y).attr('r', n.size).style('stroke', col(n.r));
+        n.el = dots.append('circle').attr('class', 'tm-dot' + (VC.isTrue(n.r.weaponized) ? ' weap' : '')).attr('cx', n.x).attr('cy', n.y).attr('r', n.size).style('fill', col(n.r)).style('color', col(n.r))
+          .on('pointerenter', (e) => { hover(n); const [px, py] = d3.pointer(e, map); tip.show([n.r.cve + ' · ' + n.r.priority, VC.label(n.r), (VC.slaText(n.r) || { t: '' }).t], px, py + 12); }).on('pointerleave', () => { tip.hide(); hover(sel); })
+          .on('click', (e) => { if (e.pointerType === 'touch' && sel !== n) { sel = n; hover(n); return; } location.href = VC.cveUrl(n.r.cve); }); }
+      // keyboard order: clockwise by slice, then from the centre outwards
+      order = [...nodes].sort((a, b) => (a.s.a0 - b.s.a0) || (Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)));
+      const node = svg.node();
+      node.addEventListener('keydown', (e) => { if (!order.length) return; if (['ArrowRight', 'ArrowDown'].includes(e.key)) focusI = (focusI + 1) % order.length; else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) focusI = (focusI - 1 + order.length) % order.length; else if (e.key === 'Home') focusI = 0; else if (e.key === 'End') focusI = order.length - 1; else if (e.key === 'Enter' && focusI >= 0) { location.href = VC.cveUrl(order[focusI].r.cve); return; } else return; e.preventDefault(); const n = order[focusI]; sel = n; hover(n); const sl = VC.slaText(n.r); live.textContent = (focusI + 1) + ' of ' + order.length + ': ' + n.r.cve + ', ' + n.r.priority + ', ' + VC.label(n.r) + ', ' + (sl ? sl.t : 'no deadline'); });
+      node.addEventListener('focus', () => { if (focusI < 0 && order.length) { focusI = 0; sel = order[0]; hover(sel); } });
+      hover(sel && nodes.find(n => n.r.cve === sel.r.cve) || null);
+      // "closest to the centre": most urgent
+      listBox.replaceChildren(mk('h3', '', 'Most urgent on the map')); for (const r of [...rows].sort((a, b) => daysLeft(a) - daysLeft(b) || (b.epss || 0) - (a.epss || 0)).slice(0, 6)) { const s = VC.slaText(r); const l = mk('a', 'tmi'); l.href = VC.cveUrl(r.cve); l.append(VC.pill(r.priority), mk('span', 'n', VC.label(r)), mk('span', 'd ' + (s ? s.cls : ''), s ? s.t : '—')); l.addEventListener('mouseenter', () => { const n = nodes.find(x => x.r === r); if (n) hover(n); }); l.addEventListener('mouseleave', () => hover(sel)); listBox.append(l); }
+      if (!rows.length) map.append(mk('p', 'empty', 'Nothing matches these toggles.'));
+    };
+    const hover = (n) => { for (const x of nodes) x.el && x.el.classed('on', x === n).classed('dim', !!n && x !== n && x.s !== n.s); showCard(n ? n.r : null); };
+    let lastW = 0; new ResizeObserver(() => { const w = map.clientWidth; if (w && Math.abs(w - lastW) > 8) { lastW = w; draw(); } }).observe(map);
+    c.append(legend([['var(--r)', 'P1 exploited'], ['var(--a)', 'P2 this week'], ['transparent', 'White ring: weaponized code'], ['transparent', 'Pulsing: new since your last visit']]));
+    c.querySelectorAll('.leg i').forEach((i, k) => { if (k === 2) i.style.cssText = 'border:2px solid var(--ink);border-radius:50%'; if (k === 3) i.style.cssText = 'border:2px solid var(--c2);border-radius:50%;opacity:.6'; });
   });
 }
 
