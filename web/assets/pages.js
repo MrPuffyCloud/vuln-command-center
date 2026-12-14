@@ -337,67 +337,104 @@ function threatMap(host) {
   });
 }
 
-/* ====================== IMPACT ====================== */
-const KIND_LBL = { incident: 'Incident', vulnerability: 'Vulnerability', advisory: 'Government advisory', other: 'Other' };
+/* ====================== IMPACT (news layout) ====================== */
+const KIND_LBL = { incident: 'Breaches & attacks', vulnerability: 'Vulnerabilities', advisory: 'Government advisory', other: 'Security' };
+const KIND_SHORT = { incident: 'Attack', vulnerability: 'Vulnerability', advisory: 'Advisory', other: 'Security' };
 const KIND_CLS = { incident: 'hot', vulnerability: 'warm', advisory: 'ok', other: '' };
-const big = (n) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' million' : n >= 1e3 ? Math.round(n / 1e3) + ',' + String(n % 1e3).padStart(3, '0') : String(n);
+const KIND_IC = { incident: 'alert', vulnerability: 'bug', advisory: 'shield', other: 'radar' };
+const big = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : d3.format(',')(n);
+const agoText = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4)); return m < 60 ? m + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago'; };
+const TOPICS = [[/ransomware/i, 'Ransomware'], [/zero[- ]day|0-day/i, 'Zero-day'], [/phish/i, 'Phishing'], [/botnet/i, 'Botnet'], [/ddos/i, 'DDoS'], [/supply[- ]chain/i, 'Supply chain'], [/crypto|bitcoin|exchange/i, 'Crypto'], [/outage|offline|disrupt/i, 'Disruption'], [/breach|stole|theft|leak/i, 'Data breach'], [/hack/i, 'Hack'], [/patch|fix(es)?|update/i, 'Patch'], [/espionage|state[- ]sponsored|apt/i, 'Espionage'], [/malware|trojan|backdoor/i, 'Malware'], [/arrest|takedown|charged|seiz/i, 'Law enforcement'], [/guidance|advisory|warns/i, 'Advisory']];
+const hue = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 360; };
+/* generated cover art: colour by story type, a big figure (headline number, CVE or outlet count), the type icon */
+const storyArt = (s, size) => { const el = mk('div', 'art art-' + s.kind + (size ? ' art-' + size : '')); el.style.setProperty('--h', String(hue(s.id))); el.setAttribute('aria-hidden', 'true');
+  const ic = icon(KIND_IC[s.kind] || 'radar', size === 'lg' ? 64 : size === 'sm' ? 22 : 36); ic.classList.add('art-ic'); el.append(ic);
+  const topic = TOPICS.find(([re]) => re.test(s.title)); const h = hue(s.id);
+  el.style.setProperty('--ang', (100 + h % 70) + 'deg'); el.style.setProperty('--px', (20 + h % 60) + '%'); el.dataset.p = String(h % 3);
+  const fig = s.scope ? big(s.scope.count) : s.cves.length ? s.cves[0].replace('CVE-', '') : (s.vendors || [])[0] || (topic ? topic[1] : s.outlets > 1 ? s.outlets + '×' : '');
+  const cap = s.scope ? s.scope.unit : s.cves.length ? 'CVE' : (s.vendors || [])[0] ? 'vendor' : topic ? '' : s.outlets > 1 ? 'outlets' : '';
+  if (typeof fig === 'string' && /[a-z]/i.test(fig) && !s.cves.length) el.classList.add('art-word');
+  if (fig && size !== 'sm') { const f = mk('div', 'art-fig'); f.append(mk('b', '', fig), mk('span', '', cap)); el.append(f); }
+  el.append(mk('span', 'art-k', KIND_SHORT[s.kind] || 'News')); return el; };
+const byline = (s) => { const src = [...new Set(s.articles.map(a => a.source))]; return (src.slice(0, 2).join(', ') + (src.length > 2 ? ' + ' + (src.length - 2) + ' more' : '')) + ' · ' + agoText(s.last); };
+const headlineLink = (s, cls) => { const h = mk(cls || 'h3', 'hl'); h.append(VC.link(s.articles[0].link, s.title)); return h; };
+const storyTags = (s, inView) => { const t = mk('div', 'stags'); if (s.outlets > 1) t.append(mk('span', 'tag ok', s.outlets + ' outlets')); for (const c of s.cves.slice(0, 3)) t.append(inView.has(c) ? cveA(c) : VC.link('https://www.cve.org/CVERecord?id=' + c, c)); for (const v of (s.vendors || []).slice(0, 2)) t.append(a('vendors.html#' + encodeURIComponent(v), v, 'tag')); return t; };
+
 function impactPage(main) {
-  header(main, 'Impact', 'Who has been hit and how badly: official breach disclosures, plus headlines from reputable security outlets and government advisories, linked to the vulnerabilities on this site.');
   return Promise.all([VC.data('impact.json'), VC.dataOr('vulns.json')]).then(([M, V]) => {
-    const inView = new Set(((V && V.rows) || []).map(r => r.cve)); const today = VC.today();
+    const inView = new Set(((V && V.rows) || []).map(r => r.cve)); const today = VC.today(); const now = Date.now();
     const ago = (d, n) => { const x = new Date(today + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - n); return d >= x.toISOString().slice(0, 10); };
-    const sec30 = M.sec.filter(r => !r.update && ago(r.filed, 30)), hhs30 = M.hhs.filter(r => ago(r.submitted, 30));
-    const st7 = M.stories.filter(s => s.kind === 'incident' && ago(s.last.slice(0, 10), 7)), linked = M.stories.filter(s => s.cves.some(c => inView.has(c)));
-    const k = mk('div', 'kpis'); const tile = (l, v, ic, col, href) => { const t = kpi(l, v, ic, col, href, null); return t; };
-    k.append(tile('Material cyber incidents filed with the SEC, 30 days', sec30.length, 'doc', 'var(--r)', '#disclosures'), tile('US healthcare breaches reported to HHS, 30 days', hhs30.length, 'alert', 'var(--a)', '#disclosures'),
-      tile('People affected in those healthcare breaches', d3.sum(hhs30, r => r.individuals), 'layers', 'var(--v)', '#disclosures'), tile('Incident stories in the news, 7 days', st7.length, 'radar', 'var(--c2)', '#news'), tile('News stories naming a vulnerability in view', linked.length, 'link', 'var(--g)', '#news'));
-    k.children[2].querySelector('b').textContent = (() => { const n = d3.sum(hhs30, r => r.individuals); return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : fmt(n); })();
-    main.append(k);
+    const S = M.stories; const hrs = (s) => (now - new Date(s.last)) / 36e5;
+    const score = (s) => s.outlets * 3 + (s.kind === 'incident' ? 4 : s.kind === 'advisory' ? 2 : s.kind === 'vulnerability' ? 2 : 0) + (s.scope ? 3 : 0) + (s.cves.some(c => inView.has(c)) ? 3 : 0) - hrs(s) / 8;
+    const ranked = [...S].filter(s => hrs(s) < 96).sort((x, y) => score(y) - score(x));
+    const lead = ranked[0], tops = ranked.slice(1, 5); const used = new Set([lead, ...tops].filter(Boolean).map(s => s.id));
 
-    /* official disclosures */
-    const dc = card('Official disclosures', 'doc', { id: 'disclosures', color: 'var(--r)', sub: 'Filed by the organisations themselves with a regulator. These are the most reliable record of who was hit and, where the regulator asks for it, how many people.' }); main.append(dc);
-    const tabs = mk('div', 'bar'); const body = mk('div'); dc.append(tabs, body); let tab = 'sec';
-    const tb = (t, l) => { const b = mk('button', 'chip', l); b.type = 'button'; b.setAttribute('aria-pressed', String(tab === t)); b.addEventListener('click', () => { tab = t; tabs.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paintD(); }); return b; };
-    tabs.append(tb('sec', 'SEC filings: public companies (' + M.sec.length + ')'), tb('hhs', 'HHS: US healthcare (' + M.hhs.length + ')'));
-    const paintD = () => { body.replaceChildren(); const t = mk('table', 'tbl'); const th = mk('tr');
-      if (tab === 'sec') { body.append(mk('p', 'sub', 'Form 8-K, Item 1.05: a US public company must file within four business days of deciding a cybersecurity incident is material. The filing describes the incident and its impact in the company\'s own words. Last 120 days.'));
-        for (const h of ['Company', 'Filed', 'Filing', '']) th.append(mk('th', '', h)); t.append(th);
-        for (const r of M.sec) { const tr = mk('tr'); const c1 = mk('td'); c1.append(mk('b', '', r.company)); if (r.ticker) c1.append(mk('span', 'sub', ' ' + r.ticker)); const c3 = mk('td'); c3.append(mk('span', 'tag ' + (r.update ? '' : 'hot'), r.update ? 'Update (' + r.form + ')' : 'Initial report')); const c4 = mk('td'); c4.append(VC.link(r.url, 'Read the filing ↗')); tr.append(c1, mk('td', '', VC.dfmt(r.filed)), c3, c4); t.append(tr); }
-        if (!M.sec.length) { const tr = mk('tr'); const td = mk('td', 'empty', 'No Item 1.05 filings found in this period.'); td.colSpan = 4; tr.append(td); t.append(tr); } }
-      else { body.append(mk('p', 'sub', 'Breaches of health information affecting 500 or more people, reported to the US Department of Health and Human Services. Last 90 days, largest first.'));
-        for (const h of ['Organisation', 'People affected', 'Reported', 'Type', 'Where']) th.append(mk('th', h === 'People affected' ? 'r' : '', h)); t.append(th);
-        for (const r of [...M.hhs].sort((x, y) => y.individuals - x.individuals)) { const tr = mk('tr'); const c1 = mk('td'); c1.append(mk('b', '', r.entity), mk('div', 'sub', [r.entity_type, r.state].filter(Boolean).join(' · '))); const n = mk('td', 'r num', fmt(r.individuals)); if (r.individuals >= 100000) n.style.color = 'var(--r)'; tr.append(c1, n, mk('td', '', VC.dfmt(r.submitted)), mk('td', '', r.breach_type), mk('td', 'sub', r.location)); t.append(tr); }
-        if (!M.hhs.length) { const tr = mk('tr'); const td = mk('td', 'empty', 'No reports read from the HHS portal yet.'); td.colSpan = 5; tr.append(td); t.append(tr); }
-        const p = mk('p', 'sub'); p.append(VC.link('https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf', 'Full HHS breach portal ↗')); body.append(p); }
-      const w = mk('div', 'scroll'); w.append(t); body.insertBefore(w, body.lastChild && tab === 'hhs' ? body.lastChild : null); };
-    paintD();
+    /* masthead */
+    const mast = mk('header', 'mast'); const ml = mk('div'); ml.append(mk('h1', '', 'Impact'), mk('p', '', 'Who has been hit and how badly — breach disclosures and security news, linked to the vulnerabilities on this site.'));
+    const md = mk('div', 'mast-d'); md.append(mk('b', '', d3.timeFormat('%A, %B %-d, %Y')(new Date())), mk('span', '', S.length + ' stories · updated ' + agoText(M.generated))); mast.append(ml, md); main.append(mast);
+    const secnav = mk('nav', 'secnav'); secnav.setAttribute('aria-label', 'Impact sections'); for (const [id, l] of [['top', 'Top stories'], ['attacks', 'Breaches & attacks'], ['vulns', 'Vulnerabilities'], ['disclosures', 'Disclosures'], ['advisories', 'Advisories'], ['latest', 'Latest']]) secnav.append(a('#' + id, l)); main.append(secnav);
 
-    /* news */
-    const nc = card('In the news', 'radar', { id: 'news', sub: 'Headlines from reputable outlets and government advisories over the last 30 days. Stories about the same event are grouped; more outlets means better corroborated. Only headlines and links are shown: read the full reporting at the source.' }); main.append(nc);
-    const nb = mk('div', 'bar'); const list = mk('div', 'nlist'); nc.append(nb, list); let nk = 'incident', nq = '', lim = 40;
-    const kinds = [['all', 'All'], ['incident', 'Incidents'], ['vulnerability', 'Vulnerabilities'], ['advisory', 'Government advisories'], ['linked', 'Naming a CVE in view']];
-    for (const [v, l] of kinds) { const n = v === 'all' ? M.stories.length : v === 'linked' ? linked.length : M.stories.filter(s => s.kind === v).length; const b = mk('button', 'chip', l + ' (' + n + ')'); b.type = 'button'; b.dataset.k = v; b.setAttribute('aria-pressed', String(nk === v)); b.addEventListener('click', () => { nk = v; lim = 40; nb.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === v))); paintN(); }); nb.append(b); }
-    const qi = mk('input', 'q'); qi.type = 'search'; qi.placeholder = 'Filter headlines'; qi.setAttribute('aria-label', 'Filter headlines'); qi.addEventListener('input', () => { nq = qi.value.trim().toLowerCase(); lim = 40; paintN(); }); nb.append(qi);
-    const more = btn('Show more', null, () => { lim += 40; paintN(); }); more.style.margin = '10px auto 0'; more.style.display = 'flex'; nc.append(more);
-    const paintN = () => { list.replaceChildren(); const S = M.stories.filter(s => (nk === 'all' || (nk === 'linked' ? s.cves.some(c => inView.has(c)) : s.kind === nk)) && (!nq || s.articles.some(a => a.title.toLowerCase().includes(nq)) || s.cves.some(c => c.toLowerCase().includes(nq)) || (s.vendors || []).some(v => v.toLowerCase().includes(nq))));
-      if (!S.length) list.append(mk('p', 'empty', M.stories.length ? 'No stories match.' : 'No news collected yet. Stories appear after the next refresh.'));
-      for (const s of S.slice(0, lim)) { const it = mk('article', 'ns'); const top = mk('div', 'nt'); top.append(mk('span', 'tag ' + KIND_CLS[s.kind], KIND_LBL[s.kind])); if (s.outlets > 1) top.append(mk('span', 'tag ok', s.outlets + ' outlets')); if (s.scope) top.append(mk('span', 'tag hot', 'Headline: ' + big(s.scope.count) + ' ' + s.scope.unit)); top.append(mk('span', 'sub', VC.fdt(s.last)));
-        const h = mk('h3'); h.append(VC.link(s.articles[0].link, s.title)); const src = mk('div', 'nsrc'); for (const a of s.articles.slice(0, 6)) { const l = VC.link(a.link, a.source); l.title = a.title; src.append(l); } if (s.articles.length > 6) src.append(mk('span', 'sub', '+' + (s.articles.length - 6) + ' more'));
-        const tg = mk('div', 'ntg'); for (const c of s.cves.slice(0, 6)) { if (inView.has(c)) tg.append(cveA(c)); else tg.append(VC.link('https://www.cve.org/CVERecord?id=' + c, c)); } for (const v of s.vendors || []) tg.append(a('vendors.html#' + encodeURIComponent(v), v, 'tag'));
-        it.append(top, h, src); if (tg.childNodes.length) it.append(tg); list.append(it); }
-      more.hidden = S.length <= lim; };
-    paintN();
+    /* breaking ticker: newest incident headlines */
+    const latestInc = [...S].filter(s => s.kind === 'incident').sort((x, y) => y.last.localeCompare(x.last)).slice(0, 12);
+    if (latestInc.length) { const tk = mk('div', 'tick'); tk.append(mk('span', 'tl', 'LATEST')); const tv = mk('div', 'tv'); const tr = mk('div', 'tr'); for (let k = 0; k < 2; k++) for (const s of latestInc) { const l = VC.link(s.articles[0].link, ''); l.style.cssText = 'color:var(--ink);text-decoration:none'; l.append(mk('b', '', agoText(s.last)), document.createTextNode(s.title)); tr.append(l); } tv.append(tr); tk.append(tv); main.append(tk); }
 
-    /* sources + method */
-    const g = mk('div', 'grid2'); main.append(g);
-    const sc = card('Sources', 'pulse', { color: 'var(--g)', sub: 'Refreshed with the rest of the site every 2 hours. A source that fails keeps its last good data.' }); const t = mk('table', 'tbl'); const th = mk('tr'); for (const x of ['Source', 'Type', 'Items this run']) th.append(mk('th', x === 'Items this run' ? 'r' : '', x)); t.append(th);
-    for (const s of M.sources) { const tr = mk('tr'); const c1 = mk('td'); c1.append(VC.link(s.url, s.source)); const c3 = mk('td', 'r'); c3.append(s.ok ? document.createTextNode(fmt(s.items)) : mk('span', 'tag warm', 'unreachable')); tr.append(c1, mk('td', 'sub', { news: 'News outlet', advisory: 'Government', disclosure: 'Regulator' }[s.kind] || s.kind), c3); t.append(tr); }
-    const w = mk('div', 'scroll'); w.append(t); sc.append(w); g.append(sc);
-    const mc = card('How this section works', 'info'); const ul = mk('ul'); ul.style.cssText = 'margin:0;padding-left:18px;font-size:13px;display:grid;gap:6px';
-    for (const x of ['Impact numbers come from regulators\' records (HHS) or are quoted from the headline itself and labelled "Headline". Nothing is estimated or extracted from article text.', 'SEC filings cover US public companies only and rarely state a number of people affected; read the filing for the company\'s own description.', 'HHS covers US healthcare organisations reporting breaches of 500 or more people.', 'Headlines are grouped when they mention the same CVE or are very similar within four days. The grouping is automatic and can occasionally merge or split stories.', 'Ransomware gangs\' leak-site victim lists are deliberately not used: they are criminals\' unverified claims about named organisations.', 'A news story never changes a vulnerability\'s priority. Stories that name a CVE are shown on that CVE\'s page.']) ul.append(mk('li', '', x));
-    mc.append(ul); g.append(mc);
-    if (location.hash) { const el = document.querySelector(location.hash); if (el) el.scrollIntoView(); }
-  }).catch(() => { main.append(mk('p', 'empty', 'Impact data is not available yet. It appears after the next refresh.')); });
+    if (!S.length && !M.hhs.length && !M.sec.length) { main.append(mk('p', 'empty', 'No stories yet. They appear after the next refresh.')); return; }
+
+    /* hero: lead story + top stories rail */
+    const hero = mk('section', 'hero-n'); hero.id = 'top';
+    if (lead) { const lc = mk('article', 'lead'); lc.append(storyArt(lead, 'lg')); const lb = mk('div', 'lead-b'); lb.append(mk('span', 'kick ' + KIND_CLS[lead.kind], KIND_LBL[lead.kind]), headlineLink(lead, 'h2'), mk('p', 'by', byline(lead))); if (lead.articles.length > 1) { const more = mk('ul', 'also'); for (const ar of lead.articles.slice(1, 4)) { const li = mk('li'); li.append(VC.link(ar.link, ar.title), mk('span', '', ' — ' + ar.source)); more.append(li); } lb.append(more); } lb.append(storyTags(lead, inView)); lc.append(lb); hero.append(lc); }
+    const rail = mk('aside', 'toprail'); rail.append(mk('h2', 'rail-h', 'Top stories')); tops.forEach((s, i) => { const it = mk('article', 'ts'); it.append(mk('span', 'ts-n', String(i + 2)), storyArt(s, 'sm')); const b = mk('div'); b.append(mk('span', 'kick ' + KIND_CLS[s.kind], KIND_SHORT[s.kind]), headlineLink(s, 'h3'), mk('p', 'by', byline(s))); it.append(b); rail.append(it); }); hero.append(rail); main.append(hero);
+
+    /* by the numbers */
+    const sec30 = M.sec.filter(r => !r.update && ago(r.filed, 30)), hhs30 = M.hhs.filter(r => ago(r.submitted, 30)), ppl = d3.sum(hhs30, r => r.individuals), day = S.filter(s => hrs(s) < 24).length;
+    const nums = mk('section', 'nums'); nums.append(mk('h2', 'rail-h', 'By the numbers'));
+    const nrow = mk('div', 'nums-r'); for (const [v, l, col] of [[big(ppl), 'people affected in US healthcare breaches reported in the last 30 days', 'var(--r)'], [fmt(hhs30.length), 'healthcare breaches of 500+ people reported to HHS, 30 days', 'var(--a)'], [fmt(sec30.length), 'material cyber incidents disclosed to the SEC, 30 days', 'var(--v)'], [fmt(day), 'security stories in the last 24 hours', 'var(--c2)']]) { const d = mk('div', 'num'); const b = mk('b', '', v); b.style.color = col; d.append(b, mk('span', '', l)); nrow.append(d); } nums.append(nrow); main.append(nums);
+
+    /* section of cards */
+    const section = (id, title, sub, list, n) => { const sct = mk('section', 'nsec'); sct.id = id; const h = mk('div', 'nsec-h'); h.append(mk('h2', '', title)); if (sub) h.append(mk('p', 'sub', sub)); sct.append(h); const g = mk('div', 'cards'); if (!list.length) g.append(mk('p', 'empty', 'Nothing in the last 30 days.'));
+      for (const s of list.slice(0, n)) { const c = mk('article', 'ncard'); c.append(storyArt(s)); const b = mk('div', 'ncard-b'); b.append(mk('span', 'kick ' + KIND_CLS[s.kind], s.scope ? 'Headline: ' + big(s.scope.count) + ' ' + s.scope.unit : KIND_SHORT[s.kind]), headlineLink(s, 'h3'), mk('p', 'by', byline(s)), storyTags(s, inView)); c.append(b); g.append(c); }
+      sct.append(g); return sct; };
+    const fresh = (k) => S.filter(s => s.kind === k && !used.has(s.id)).sort((x, y) => score(y) - score(x));
+    main.append(section('attacks', 'Breaches & attacks', 'Organisations hit by intrusions, ransomware and data theft.', fresh('incident'), 6));
+    main.append(section('vulns', 'Vulnerabilities in the news', 'Flaws being exploited or patched. A CVE in blue is in this site\'s queue.', fresh('vulnerability'), 6));
+
+    /* disclosures */
+    const ds = mk('section', 'nsec'); ds.id = 'disclosures'; const dh = mk('div', 'nsec-h'); dh.append(mk('h2', '', 'Official disclosures'), mk('p', 'sub', 'Filed by the organisations themselves with a regulator: the most reliable record of who was hit, and how many people.')); ds.append(dh);
+    const dg = mk('div', 'dgrid'); ds.append(dg);
+    const hc = mk('div', 'dcol'); hc.append(mk('h3', 'dcol-h', 'Largest US healthcare breaches · 90 days')); const H = [...M.hhs].sort((x, y) => y.individuals - x.individuals); const mx = (H[0] && H[0].individuals) || 1;
+    if (!H.length) hc.append(mk('p', 'empty', 'No HHS reports read yet.'));
+    for (const r of H.slice(0, 8)) { const row = mk('div', 'hb'); const t = mk('div', 'hb-t'); t.append(mk('b', '', r.entity), mk('span', 'num', fmt(r.individuals))); const bar = mk('div', 'hb-bar'); const i = mk('i'); i.style.width = Math.max(2, 100 * Math.sqrt(r.individuals / mx)) + '%'; bar.append(i); row.append(t, bar, mk('span', 'sub', [r.state, r.breach_type, VC.dfmt(r.submitted)].filter(Boolean).join(' · '))); hc.append(row); }
+    if (H.length > 8) { const det = mk('details', 'more-d'); det.append(mk('summary', '', 'All ' + H.length + ' reports')); const t = mk('table', 'tbl'); const th = mk('tr'); for (const x of ['Organisation', 'People', 'Reported', 'Type']) th.append(mk('th', x === 'People' ? 'r' : '', x)); t.append(th); for (const r of H) { const tr = mk('tr'); tr.append(mk('td', '', r.entity + (r.state ? ' (' + r.state + ')' : '')), mk('td', 'r num', fmt(r.individuals)), mk('td', '', VC.dfmt(r.submitted)), mk('td', 'sub', r.breach_type)); t.append(tr); } const w = mk('div', 'scroll'); w.append(t); det.append(w); hc.append(det); }
+    const hp = mk('p', 'sub'); hp.append(VC.link('https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf', 'HHS breach portal ↗')); hc.append(hp);
+    const sc = mk('div', 'dcol'); sc.append(mk('h3', 'dcol-h', 'SEC: material cyber incidents · 120 days')); if (!M.sec.length) sc.append(mk('p', 'empty', 'No SEC filings read yet.'));
+    for (const r of M.sec.slice(0, 10)) { const row = mk('div', 'sf'); const t = mk('div'); t.append(mk('b', '', r.company), r.ticker ? mk('span', 'sub', ' ' + r.ticker) : ''); row.append(t, mk('span', 'tag ' + (r.update ? '' : 'hot'), r.update ? 'Update' : 'Initial report'), mk('span', 'sub', VC.dfmt(r.filed)), VC.link(r.url, 'Filing ↗')); sc.append(row); }
+    sc.append(mk('p', 'sub', 'Form 8-K Item 1.05: due within four business days of a company deciding an incident is material.'));
+    dg.append(hc, sc); main.append(ds);
+
+    /* advisories + latest river */
+    const two = mk('div', 'twocol'); main.append(two);
+    const adv = mk('section', 'nsec'); adv.id = 'advisories'; const ah = mk('div', 'nsec-h'); ah.append(mk('h2', '', 'Government advisories'), mk('p', 'sub', 'CISA, the UK NCSC and the Canadian Centre for Cyber Security.')); adv.append(ah);
+    const AV = S.filter(s => s.kind === 'advisory').sort((x, y) => y.last.localeCompare(x.last)); if (!AV.length) adv.append(mk('p', 'empty', 'None in the last 30 days.'));
+    for (const s of AV.slice(0, 10)) { const it = mk('article', 'adv'); it.append(icon('shield', 18)); const b = mk('div'); b.append(headlineLink(s, 'h3'), mk('p', 'by', byline(s))); if (s.cves.length) b.append(storyTags(s, inView)); it.append(b); adv.append(it); }
+    const lt = mk('section', 'nsec'); lt.id = 'latest'; const lh = mk('div', 'nsec-h'); lh.append(mk('h2', '', 'Latest')); lt.append(lh);
+    const bar = mk('div', 'bar'); let nk = 'all', nq = '', lim = 25; const kinds = [['all', 'All'], ['incident', 'Attacks'], ['vulnerability', 'Vulnerabilities'], ['advisory', 'Advisories'], ['linked', 'CVE in queue']];
+    for (const [v, l] of kinds) { const b = mk('button', 'chip', l); b.type = 'button'; b.dataset.k = v; b.setAttribute('aria-pressed', String(nk === v)); b.addEventListener('click', () => { nk = v; lim = 25; bar.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === v))); river(); }); bar.append(b); }
+    const qi = mk('input', 'q'); qi.type = 'search'; qi.placeholder = 'Search headlines'; qi.setAttribute('aria-label', 'Search headlines'); qi.addEventListener('input', () => { nq = qi.value.trim().toLowerCase(); lim = 25; river(); }); bar.append(qi); lt.append(bar);
+    const rv = mk('div', 'river'); lt.append(rv); const more = btn('Load more', null, () => { lim += 25; river(); }); more.style.margin = '12px auto 0'; more.style.display = 'flex'; lt.append(more);
+    const river = () => { rv.replaceChildren(); const L = [...S].sort((x, y) => y.last.localeCompare(x.last)).filter(s => (nk === 'all' || (nk === 'linked' ? s.cves.some(c => inView.has(c)) : s.kind === nk)) && (!nq || s.articles.some(x => x.title.toLowerCase().includes(nq)) || s.cves.some(c => c.toLowerCase().includes(nq)) || (s.vendors || []).some(v => v.toLowerCase().includes(nq))));
+      if (!L.length) rv.append(mk('p', 'empty', 'No stories match.')); let lastDay = '';
+      for (const s of L.slice(0, lim)) { const d = s.last.slice(0, 10); if (d !== lastDay) { lastDay = d; rv.append(mk('div', 'rday', d === new Date().toISOString().slice(0, 10) ? 'Today' : d3.timeFormat('%A, %B %-d')(new Date(s.last)))); } const it = mk('article', 'ri'); it.append(mk('time', '', d3.timeFormat('%-I:%M %p')(new Date(s.last)))); const b = mk('div'); b.append(mk('span', 'kick ' + KIND_CLS[s.kind], KIND_SHORT[s.kind]), headlineLink(s, 'h3'), mk('p', 'by', byline(s))); if (s.cves.length || s.outlets > 1) b.append(storyTags(s, inView)); it.append(b); rv.append(it); }
+      more.hidden = L.length <= lim; };
+    river(); two.append(lt, adv);
+
+    /* sources and method, folded away */
+    const fo = mk('details', 'nfoot'); fo.append(mk('summary', '', 'Sources and how this page works')); const fg = mk('div', 'grid2');
+    const t = mk('table', 'tbl'); const th = mk('tr'); for (const x of ['Source', 'Type', 'Items this run']) th.append(mk('th', x === 'Items this run' ? 'r' : '', x)); t.append(th);
+    for (const s0 of M.sources) { const tr = mk('tr'); const c1 = mk('td'); c1.append(VC.link(s0.url, s0.source)); const c3 = mk('td', 'r'); c3.append(s0.ok ? document.createTextNode(fmt(s0.items)) : mk('span', 'tag warm', 'unreachable')); tr.append(c1, mk('td', 'sub', { news: 'News outlet', advisory: 'Government', disclosure: 'Regulator' }[s0.kind] || s0.kind), c3); t.append(tr); }
+    const w = mk('div', 'scroll'); w.append(t); const ul = mk('ul'); ul.style.cssText = 'margin:0;padding-left:18px;font-size:13px;display:grid;gap:6px';
+    for (const x of ['Headlines and links only; read the full reporting at the source. The artwork is generated from the story type and the figures in the headline, not taken from the outlets.', 'Impact numbers come from regulators\' records (HHS) or are quoted from the headline and labelled "Headline". Nothing is estimated from article text.', 'Stories are grouped when they share a CVE or have very similar headlines within four days; "outlets" counts independent sources.', 'SEC filings cover US public companies; HHS covers US healthcare breaches of 500+ people.', 'Ransomware leak-site victim lists are deliberately not used.', 'News never changes a vulnerability\'s priority.']) ul.append(mk('li', '', x));
+    fg.append(w, ul); fo.append(fg); main.append(fo);
+  }).catch((e) => { console.error(e); main.append(mk('p', 'empty', 'Impact data is not available yet. It appears after the next refresh.')); });
 }
 
 /* ====================== PLATFORMS ====================== */
