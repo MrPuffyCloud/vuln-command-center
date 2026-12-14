@@ -281,7 +281,7 @@ def _csv_control(body):
 
 def _hhs_csv(timeout=60):
     """Get the portal's CSV export the way a browser does: open the portal (a new session lands on a
-    front page), follow its first report link (HIPAA breaches under investigation), then submit the
+    front page), follow the link for viewing breach reports (never one for filing), then submit the
     report form with the CSV export control. Returns (csv_text, diagnostic)."""
     import http.cookiejar, urllib.request
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -305,10 +305,16 @@ def _hhs_csv(timeout=60):
             if "Name of Covered Entity" in txt[:3000]:
                 return txt, " > ".join(steps + [f"CSV {len(b)} bytes"])
             return None, " > ".join(steps + [f"export returned {r.headers.get('Content-Type')} {len(b)} bytes (control {ctrl})"])
-        links = re.findall(r"jsfcljs\([^,]+,\s*\{\s*'([^']+)'", body)
+        # only follow a link whose visible text is about viewing or researching breaches, never filing one
+        cand = []
+        for m in re.finditer(r"<a\b[^>]*jsfcljs\([^,]+,\s*\{\s*'([^']+)'[^>]*>(.*?)</a>", body, re.S | re.I):
+            text = _strip(m.group(2))
+            cand.append((m.group(1), text))
+        links = [c for c, t in cand if re.search(r"research|view|list|results|under investigation|archive", t, re.I)
+                 and not re.search(r"file|submit|report a breach|new report|wizard|addendum|part 2", t, re.I)]
         if not links:
             vid = (re.search(r"viewId='([^']+)'", page) or [None, "?"])[1]
-            return None, " > ".join(steps + [f"no CSV control or report link on {vid}"])
+            return None, " > ".join(steps + [f"no CSV control or safe report link on {vid}; links: {cand}"])
         fields[fid] = fid
         fields[links[0]] = links[0]
         page = post(action, fields).read().decode("utf-8", "replace")
