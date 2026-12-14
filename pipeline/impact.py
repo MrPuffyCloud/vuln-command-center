@@ -334,12 +334,16 @@ def _xml_records(txt):
     best = []
     for parent in root.iter():
         kids = list(parent)
-        if len(kids) < 2:
+        if not kids:
             continue
         rows = []
         for k in kids:
-            d = {c.tag.split("}")[-1]: (c.text or "").strip() for c in k}
+            ch = list(k)
+            d = {c.tag.split("}")[-1]: (c.text or "").strip() for c in ch}
             d.update({a: v for a, v in k.attrib.items()})
+            # the organisation's name comes first, under a generated JSF tag name
+            if ch and not any("coveredentity" in _norm_key(x) and "type" not in _norm_key(x) for x in d):
+                d["Name of Covered Entity"] = (ch[0].text or "").strip()
             if any("individual" in key.lower() or "affected" in key.lower() for key in d):
                 rows.append(d)
         if len(rows) > len(best):
