@@ -62,7 +62,7 @@ web/assets/pages.js              one renderer per page, picked by <body data-pag
 
 | Page | What it holds |
 |---|---|
-| `index.html` | Dashboard: briefing banner, P1–P4 tiles with day-on-day change, escalations, top of the queue, KEV trend, global activity, deadlines, data health, watch list, quick actions |
+| `index.html` | Dashboard: briefing banner, P1–P4 tiles with day-on-day change, escalations, top of the queue, KEV trend, "Where the risk is" (platforms, vendors, weaknesses), deadlines, data health, watch list, quick actions. Linked views: click a platform, vendor or weakness, or click or drag across KEV weeks, and every panel filters; filters live in the address (`?plat=`, `vendor=`, `cwe=`, `from=`/`to=`) so a view can be shared |
 | `queue.html` | Full remediation queue. Filters live in the address (`?q=`, `pri=P1,P2`, `plat=`, `feed=kev`, `flag=overdue|weap|new|mine|inv|fix`, `sort=`), so any view can be shared |
 | `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes |
 | `threats.html` | Ticker, insights, exploitation radar, 72-hour intake, KEV weeks, top vendors, daily trend |

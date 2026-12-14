@@ -29,78 +29,146 @@ const slaBars = (sla) => { const box = mk('div'); const C = [['overdue', 'Overdu
 
 /* ====================== HOME ====================== */
 function home(main) {
-  return Promise.all([VC.data('summary.json'), VC.dataOr('brief.json'), VC.dataOr('insights.json'), VC.dataOr('feed_health.json'), VC.dataOr('status.json')]).then(([S, B, I, F, ST]) => {
-    const c = S.counts, dl = S.deltas || {};
-    /* banner */
-    const ban = mk('section', 'ban'); const bi = mk('div', 'bin');
-    bi.append(mk('small', '', 'Today\'s briefing · ' + (B ? VC.dfmt(B.date) : VC.dfmt(S.generated))));
-    bi.append(mk('h2', '', B ? B.headline : c.P1 + ' vulnerabilities are being exploited; ' + c.overdue + ' are past their deadline.'));
-    const ch = mk('div', 'chips');
-    const chip = (cls, ic, t, href) => { const e = mk('a', 'bchip ' + cls); e.href = href; e.append(icon(ic, 15), document.createTextNode(t)); return e; };
-    ch.append(chip('r', 'alert', fmt(c.P1) + ' exploited', 'queue.html?pri=P1'), chip('a', 'clock', fmt(c.overdue) + ' past deadline', 'queue.html?flag=overdue'), chip('a', 'code', fmt(c.weaponized) + ' weaponized', 'queue.html?flag=weap'), chip('g', 'fix', fmt(c.p1_fix_known) + ' of ' + fmt(c.P1) + ' P1 have a known fix', 'queue.html?pri=P1'));
-    const more = lbtn('Read full briefing', 'doc', 'briefings.html', 'pri more'); ch.append(more);
-    bi.append(ch); ban.append(bi); main.append(ban); VC.rain(ban);
+  const today = VC.today();
+  const url = new URLSearchParams(location.search);
+  const F = { plat: url.get('plat') || '', vendor: url.get('vendor') || '', cwe: url.get('cwe') || '', from: url.get('from') || '', to: url.get('to') || '' };
+  const active = () => !!(F.plat || F.vendor || F.cwe || F.from);
+  const sync = () => { const p = new URLSearchParams(); for (const k of ['plat', 'vendor', 'cwe', 'from', 'to']) if (F[k]) p.set(k, F[k]); history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '')); };
+  const vkey = (s) => String(s || '').trim().toLowerCase();
+  const inRange = (d) => !F.from || (d && d >= F.from && d <= F.to);
+  // rows match every active filter except the one named in `skip` (so each breakdown list can switch its own value)
+  const rowOk = (r, skip) => (skip === 'plat' || !F.plat || r.platform === F.plat) && (skip === 'vendor' || !F.vendor || vkey(r.vendor) === vkey(F.vendor)) && (skip === 'cwe' || !F.cwe || r.cwe === F.cwe) && (skip === 'range' || inRange(r.kev_added));
+  const catOk = (k, skip) => (skip === 'plat' || !F.plat || k.platform === F.plat) && (skip === 'vendor' || !F.vendor || vkey(k.vendor) === vkey(F.vendor)) && (skip === 'cwe' || !F.cwe || k.cwe === F.cwe) && (skip === 'range' || inRange(k.added));
+  let paint = () => {};
+  const set = (k, v) => { F[k] = F[k] === v ? '' : v; sync(); paint(); };
+  const hasFix = (r) => !!r.fix_version || (Array.isArray(r.distro_fixes) && r.distro_fixes.some(f => f.fixed !== 'not yet fixed'));
+  const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 864e5);
 
-    /* since your last visit / inventory */
+  return Promise.all([VC.data('summary.json'), VC.dataOr('brief.json'), VC.dataOr('insights.json'), VC.dataOr('feed_health.json'), VC.dataOr('status.json'), VC.data('vulns.json'), VC.data('kev_catalog.json'), VC.weaknesses()]).then(([S, B, I, FH, ST, V, K, W]) => {
+    const rows = V.rows, cat = K.rows, byCve = new Map(rows.map(r => [r.cve, r]));
+    const cweName = (id) => (W[id] && W[id].name) || id;
+
+    /* fixed layout: banner, filter bar, mine row, tiles, main grid + rail */
+    const ban = mk('section', 'ban'); const bi = mk('div', 'bin'); ban.append(bi); main.append(ban); VC.rain(ban);
+    const fbar = mk('div', 'fbar'); fbar.setAttribute('aria-live', 'polite'); main.append(fbar);
     const mineRow = mk('div', 'mine'); mineRow.hidden = true; main.append(mineRow);
-    const mineN = VC.lastVisit ? S.index.filter(x => VC.isMine(x[2])).length : 0;
-    const inv = VC.inv();
-    const fillMine = (invHits) => { mineRow.replaceChildren(); const parts = []; if (VC.lastVisit && mineN) { const s = mk('span'); s.append(mk('b', '', fmt(mineN)), document.createTextNode(' new since your last visit (' + VC.fdt(VC.lastVisit) + ')')); parts.push(s, a('queue.html?flag=mine', 'Show them')); }
-      if (invHits != null) { const s = mk('span'); s.append(mk('b', '', fmt(invHits)), document.createTextNode(' affect your inventory')); parts.push(s, a('queue.html?flag=inv', 'Open')); }
-      if (parts.length) { mineRow.append(icon('bulb', 18), ...parts); mineRow.hidden = false; } };
-    fillMine(null);
-    if (inv.length) VC.dataOr('vulns.json').then(v => { if (v) fillMine(v.rows.filter(r => VC.invHit(r, inv) && r.priority !== 'P4').length); });
-
-    /* KPI tiles */
-    const k = mk('div', 'kpis');
-    k.append(kpi('Exploited · patch now (P1)', c.P1, 'alert', 'var(--r)', 'queue.html?pri=P1', dl.P1), kpi('Patch this week (P2)', c.P2, 'up', 'var(--a)', 'queue.html?pri=P2', dl.P2), kpi('Past remediation deadline', c.overdue, 'clock', 'var(--r)', 'queue.html?flag=overdue', dl.overdue),
-      kpi('Added to KEV, last 7 days', c.kev_7d, 'shield', 'var(--v)', 'queue.html?feed=kev', null), kpi('Weaponized exploit code', c.weaponized, 'code', 'var(--c2)', 'queue.html?flag=weap', null), kpi('New CVE records, 72 hours', c.new_72h, 'layers', 'var(--g)', 'threats.html', null));
-        main.append(k);
-
-    /* main column + rail */
+    const kpis = mk('div', 'kpis'); main.append(kpis);
     const grid = mk('div', 'home'); const left = mk('div'); left.style.cssText = 'display:grid;gap:16px'; const rail = mk('div', 'rail'); grid.append(left, rail); main.append(grid);
-    const g2 = mk('div', 'grid2'); left.append(g2);
-    /* escalations */
-    const esc = card('Threat escalations', 'trend', { color: 'var(--a)', more: ['All changes', 'briefings.html#changes'], sub: 'What got worse since the previous sync.' });
-    const E = S.escalations || []; const KIND = { kev: ['var(--r)', 'shield'], priority: ['var(--a)', 'up'], epss: ['var(--v)', 'trend'], fix: ['var(--g)', 'fix'] };
-    if (!E.length) esc.append(mk('p', 'empty', S.first_run ? 'Escalations appear from the second sync onwards.' : 'Nothing escalated since the previous sync.'));
-    for (const e of E.slice(0, 6)) { const [col, ic] = KIND[e.kind] || KIND.priority; esc.append(escRow(e.cve, e.text, e.badge, col, ic)); }
-    /* top queue */
-    const tq = card('Remediation queue', 'wrench', { color: 'var(--r)', more: ['View full queue', 'queue.html'], sub: 'Highest-ranked items across all vendors and platforms.' });
-    const tb = mk('table', 'tbl'); const th = mk('tr'); for (const h of ['', 'CVE', 'Affected', 'Deadline']) th.append(mk('th', '', h)); tb.append(th);
-    for (const r of S.top || []) { const tr = mk('tr', 'lnk'); tr.addEventListener('click', () => { location.href = VC.cveUrl(r.cve); }); const s = VC.slaText(r); const tdP = mk('td'); tdP.append(VC.pill(r.priority)); const tdC = mk('td'); tdC.append(cveA(r.cve)); const tdA = mk('td'); tdA.append(mk('div', '', VC.label(r)), mk('div', 'sub', exText(r) + (r.cvss != null ? ' · CVSS ' + r.cvss : ''))); tr.append(tdP, tdC, tdA, mk('td', s ? s.cls : '', s ? s.t : '—')); tb.append(tr); }
-    const sc = mk('div', 'scroll'); sc.append(tb); tq.append(sc);
-    g2.append(esc, tq);
-    /* trends + global activity */
-    const g3 = mk('div', 'grid2'); left.append(g3);
-    const kt = card('Confirmed exploitation trend', 'shield', { color: 'var(--v)', more: ['Threat intelligence', 'threats.html'], sub: 'Vulnerabilities CISA added to KEV each week, last 26 weeks.' }); const kh = mk('div'); kt.append(kh, legend([['var(--c2)', 'Added to KEV'], ['var(--r)', 'Linked to ransomware']])); kevWeeks(kh, S.kev_weeks || []);
-    const ga = card('Global threat activity', 'radar', { more: ['Platforms', 'platforms.html'], sub: 'Where exploited and high-priority vulnerabilities sit right now.' });
-    const gx = mk('div', 'ga'); for (const [v, l, col, ic] of [[c.kev_7d, 'confirmed exploited this week', 'var(--r)', 'alert'], [c.P1 + c.P2, 'need action within 7 days (P1 + P2)', 'var(--a)', 'clock'], [c.exploit_code, 'have public exploit code or PoC', 'var(--c2)', 'code']]) { const d = mk('div'); const b = mk('b', 'num'); b.style.color = col; b.append(icon(ic, 20), document.createTextNode(fmt(v))); d.append(b, mk('span', '', l)); gx.append(d); } ga.append(gx);
-    const pl = (S.platforms || []).filter(p => p.P1 + p.P2 > 0).sort((x, y) => (y.P1 * 3 + y.P2) - (x.P1 * 3 + x.P2)).slice(0, 6); const mx = d3.max(pl, p => p.P1 + p.P2) || 1;
-    const vr = mk('div', 'vr'); vr.style.marginTop = '14px'; for (const p of pl) { const n = a('platform.html?p=' + p.slug, p.platform, 'n'); n.title = p.platform; const b = mk('div', 'b'); const i1 = mk('i'); i1.style.width = (100 * p.P1 / mx) + '%'; const i2 = mk('i'); i2.style.cssText = 'left:' + (100 * p.P1 / mx) + '%;width:' + (100 * p.P2 / mx) + '%;background:var(--a)'; b.append(i1, i2); vr.append(n, b, mk('span', 'sub num', p.P1 + ' · ' + p.P2)); } ga.append(vr, legend([['var(--r)', 'P1 exploited'], ['var(--a)', 'P2 this week']]));
-    g3.append(kt, ga);
-    /* deadlines */
-    const dd = card('Remediation deadlines', 'clock', { color: 'var(--a)', more: ['Past deadline', 'queue.html?flag=overdue'], sub: 'CISA due dates for KEV entries; 3, 7 and 30 days from disclosure for other P1–P3 items.' }); dd.append(slaBars(S.sla)); left.append(dd);
+    const g1 = mk('div', 'grid2'), g2 = mk('div', 'grid2'); left.append(g1, g2);
+    const escC = card('Threat escalations', 'trend', { color: 'var(--a)', more: ['All changes', 'briefings.html#changes'], sub: 'What got worse since the previous sync.' });
+    const topC = card('Remediation queue', 'wrench', { color: 'var(--r)', more: ['View full queue', 'queue.html'], sub: 'Highest-ranked items for the current selection.' });
+    const kevC = card('Confirmed exploitation trend', 'shield', { color: 'var(--v)', sub: 'Added to CISA KEV each week, last 26 weeks. Click a week or drag across several to filter the dashboard.' });
+    const brkC = card('Where the risk is', 'radar', { sub: 'P1 and P2 vulnerabilities in view. Click any row to filter everything on this page; click again to clear.' });
+    g1.append(escC, topC); g2.append(kevC, brkC);
+    const ddC = card('Remediation deadlines', 'clock', { color: 'var(--a)', more: ['Past deadline', 'queue.html?flag=overdue'], sub: 'CISA due dates for KEV entries; 3, 7 and 30 days from disclosure for other P1–P3 items.' }); left.append(ddC);
+    const bodies = new Map(); for (const c of [escC, topC, kevC, brkC, ddC]) { const b = mk('div', 'cbody'); c.append(b); bodies.set(c, b); }
+    const kevChart = mk('div'); bodies.get(kevC).before(kevChart); kevC.append(legend([['var(--c2)', 'Added to KEV'], ['var(--r)', 'Linked to ransomware']]));
 
-    /* rail: data health */
-    const dh = card('Data health', 'pulse', { color: 'var(--g)', more: ['Details', 'about.html'] });
-    const notes = (ST && ST.notes) || []; const bad = (src) => notes.some(n => n.toLowerCase().startsWith(src) && /unreachable|failed/.test(n.toLowerCase()));
-    const SRC = [['CISA KEV', 'cisa kev'], ['CVE Program', 'cve'], ['FIRST EPSS', 'first epss'], ['Exploit feeds', 'exploit-db'], ['NIST NVD', 'nvd'], ['Distro advisories', 'distro']];
-    const fh = (F && F.rows) || [];
-    for (const [l, key] of SRC) { const isBad = bad(key); const row = mk('div', 'hr' + (isBad ? ' bad' : '')); const f = fh.find(x => x.source.toLowerCase().includes(key.split(' ')[0])); row.append(icon(isBad ? 'alert' : 'check', 16), mk('span', '', l), mk('small', '', isBad ? 'unreachable this run' : (f && f.source_updated ? 'updated ' + VC.fdt(f.source_updated) : 'ok'))); dh.append(row); }
-    if (ST && ST.stale) dh.append(mk('p', 'err', 'The latest refresh failed; showing the last good data.'));
-    /* watch list */
-    const wl = card('Watch list', 'layers', { sub: 'Vendors and products always kept in view.' });
-    for (const [n, v] of (S.watch || []).slice(0, 8)) { const r = mk('div', 'wl'); r.append(a('queue.html?q=' + encodeURIComponent(n), n.replace(/\b\w/g, x => x.toUpperCase())), mk('small', 'num', fmt(v) + ' in view')); wl.append(r); }
-    /* quick actions */
-    const qa = card('Quick actions', 'bulb');
-    const q = (t, ic, href, fn) => { const e = href ? mk('a', 'qa') : mk('button', 'qa'); if (href) e.href = href; else { e.type = 'button'; e.addEventListener('click', fn); } e.append(icon(ic, 17), document.createTextNode(t)); return e; };
-    qa.append(q(inv.length ? 'Replace inventory CSV (' + inv.length + ' entries)' : 'Load inventory CSV', 'upload', null, () => VC.inventoryPicker(() => location.reload())), q('Export P1 + P2 for tickets', 'download', null, () => VC.data('vulns.json').then(v => VC.exportCsv(v.rows.filter(r => r.priority === 'P1' || r.priority === 'P2')))), q('Subscribe via RSS', 'rss', 'feed.xml'), q('Learn the weakness types', 'book', 'learn.html'));
-    /* insight */
-    const ins = (I && I.rows) || []; const pick = ins.find(x => x.id === 'edge') || ins[0];
+    /* banner */
+    const paintBanner = (R, c) => { bi.replaceChildren(); bi.append(mk('small', '', (active() ? 'Filtered view · ' : 'Today\'s briefing · ') + (B ? VC.dfmt(B.date) : VC.dfmt(S.generated))));
+      bi.append(mk('h2', '', active() ? (filterLabel() + ': ' + fmt(c.P1) + ' exploited, ' + fmt(c.overdue) + ' past their deadline, ' + fmt(c.P1 + c.P2) + ' need action within 7 days.') : (B ? B.headline : c.P1 + ' vulnerabilities are being exploited; ' + c.overdue + ' are past their deadline.')));
+      const ch = mk('div', 'chips'); const chip = (cls, ic, t, href) => { const e = mk('a', 'bchip ' + cls); e.href = href; e.append(icon(ic, 15), document.createTextNode(t)); return e; };
+      const qx = queueQs(); ch.append(chip('r', 'alert', fmt(c.P1) + ' exploited', 'queue.html?pri=P1' + qx), chip('a', 'clock', fmt(c.overdue) + ' past deadline', 'queue.html?flag=overdue' + qx), chip('a', 'code', fmt(c.weaponized) + ' weaponized', 'queue.html?flag=weap' + qx), chip('g', 'fix', fmt(c.p1_fix_known) + ' of ' + fmt(c.P1) + ' P1 have a known fix', 'queue.html?pri=P1' + qx));
+      ch.append(lbtn('Read full briefing', 'doc', 'briefings.html', 'pri more')); bi.append(ch); };
+    const filterLabel = () => [F.plat, F.vendor, F.cwe && cweName(F.cwe), F.from && rangeText()].filter(Boolean).join(' · ');
+    const rangeText = () => F.from === F.to ? 'week of ' + VC.dfmt(F.from) : 'KEV adds ' + VC.dfmt(F.from) + ' – ' + VC.dfmt(F.to);
+    const queueQs = () => (F.plat ? '&plat=' + encodeURIComponent(F.plat) : '') + ((F.vendor || F.cwe) ? '&q=' + encodeURIComponent(F.vendor || F.cwe) : '');
+
+    /* filter chips */
+    const paintBar = () => { fbar.replaceChildren(); if (!active()) { fbar.append(icon('bulb', 16), mk('span', 'sub', 'Tip: click any platform, vendor, weakness or week to filter the whole dashboard.')); fbar.classList.remove('on'); return; }
+      fbar.classList.add('on'); fbar.append(mk('span', 'fl', 'Filtered by'));
+      const fc = (label, k) => { const b = mk('button', 'fchip'); b.type = 'button'; b.append(document.createTextNode(label), mk('span', 'x', '×')); b.setAttribute('aria-label', 'Remove filter ' + label); b.addEventListener('click', () => { if (k === 'range') { F.from = F.to = ''; } else F[k] = ''; sync(); paint(); }); return b; };
+      if (F.plat) fbar.append(fc('Platform: ' + F.plat, 'plat')); if (F.vendor) fbar.append(fc('Vendor: ' + F.vendor, 'vendor')); if (F.cwe) fbar.append(fc('Weakness: ' + cweName(F.cwe), 'cwe')); if (F.from) fbar.append(fc(rangeText()[0].toUpperCase() + rangeText().slice(1), 'range'));
+      const clr = mk('button', 'fclear', 'Clear all'); clr.type = 'button'; clr.addEventListener('click', () => { F.plat = F.vendor = F.cwe = F.from = F.to = ''; sync(); paint(); });
+      fbar.append(clr, VC.share(location.pathname + location.search, 'Copy link to this view'));
+      if (F.from) { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 30); const k30 = d.toISOString().slice(0, 10); const n = mk('span', 'fnote', F.from < k30 ? 'The queue keeps KEV entries from the last 30 days, so for older weeks only the trend chart has data.' : 'A week filter shows only vulnerabilities CISA added to KEV in those weeks.'); fbar.append(n); } };
+
+    /* tiles */
+    const paintTiles = (c) => { kpis.replaceChildren(); const dl = (!active() && S.deltas) || {}; const qx = queueQs();
+      kpis.append(kpi('Exploited · patch now (P1)', c.P1, 'alert', 'var(--r)', 'queue.html?pri=P1' + qx, active() ? null : dl.P1), kpi('Patch this week (P2)', c.P2, 'up', 'var(--a)', 'queue.html?pri=P2' + qx, active() ? null : dl.P2), kpi('Past remediation deadline', c.overdue, 'clock', 'var(--r)', 'queue.html?flag=overdue' + qx, active() ? null : dl.overdue),
+        kpi('Added to KEV, last 7 days', c.kev_7d, 'shield', 'var(--v)', 'queue.html?feed=kev' + qx, null), kpi('Weaponized exploit code', c.weaponized, 'code', 'var(--c2)', 'queue.html?flag=weap' + qx, null), kpi(active() ? 'New CVE records in view, 72 hours' : 'New CVE records, 72 hours', active() ? c.new_view : S.counts.new_72h, 'layers', 'var(--g)', active() ? 'queue.html?flag=new' + qx : 'threats.html', null)); };
+
+    /* escalations + top queue */
+    const KIND = { kev: ['var(--r)', 'shield'], priority: ['var(--a)', 'up'], epss: ['var(--v)', 'trend'], fix: ['var(--g)', 'fix'] };
+    const paintEsc = (ids) => { const b = bodies.get(escC); b.replaceChildren(); const E = (S.escalations || []).filter(e => !active() || ids.has(e.cve));
+      if (!E.length) b.append(mk('p', 'empty', active() ? 'Nothing escalated for this selection since the previous sync.' : S.first_run ? 'Escalations appear from the second sync onwards.' : 'Nothing escalated since the previous sync.'));
+      for (const e of E.slice(0, 6)) { const [col, ic] = KIND[e.kind] || KIND.priority; b.append(escRow(e.cve, e.text, e.badge, col, ic)); } };
+    const paintTop = (R) => { const b = bodies.get(topC); b.replaceChildren(); topC.querySelector('.va').href = 'queue.html' + (queueQs() ? '?' + queueQs().slice(1) : '');
+      const p1 = R.filter(r => r.priority === 'P1').sort((x, y) => String(x.sla_due || '').localeCompare(String(y.sla_due || ''))).slice(0, 5);
+      const top = p1.concat(R.filter(r => r.priority === 'P2').sort((x, y) => (y.epss || 0) - (x.epss || 0) || (y.cvss || 0) - (x.cvss || 0)).slice(0, 8 - p1.length));
+      const fill = top.length < 8 ? R.filter(r => r.priority === 'P3').sort((x, y) => (y.priority_score || 0) - (x.priority_score || 0)).slice(0, 8 - top.length) : [];
+      const list = top.concat(fill); if (!list.length) { b.append(mk('p', 'empty', 'Nothing in view for this selection.')); return; }
+      const tb = mk('table', 'tbl'); const th = mk('tr'); for (const h of ['', 'CVE', 'Affected', 'Deadline']) th.append(mk('th', '', h)); tb.append(th);
+      for (const r of list) { const tr = mk('tr', 'lnk'); tr.addEventListener('click', (e) => { if (!e.target.closest('button')) location.href = VC.cveUrl(r.cve); }); const s = VC.slaText(r); const tdP = mk('td'); tdP.append(VC.pill(r.priority)); const tdC = mk('td'); tdC.append(cveA(r.cve)); const tdA = mk('td'); const vb = mk('button', 'vlink', VC.label(r)); vb.type = 'button'; vb.title = 'Filter the dashboard to ' + r.vendor; vb.addEventListener('click', () => set('vendor', r.vendor)); tdA.append(vb, mk('div', 'sub', exText(r) + (r.cvss != null ? ' · CVSS ' + r.cvss : ''))); tr.append(tdP, tdC, tdA, mk('td', s ? s.cls : '', s ? s.t : '—')); tb.append(tr); }
+      const sc = mk('div', 'scroll'); sc.append(tb); b.append(sc); };
+
+    /* KEV weeks with click and brush */
+    const start = (() => { const d = new Date(today + 'T00:00:00Z'); const wd = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wd - 25 * 7); return d; })();
+    const weekOf = (i) => { const d = new Date(start); d.setUTCDate(d.getUTCDate() + 7 * i); return d.toISOString().slice(0, 10); };
+    const weekEnd = (i) => { const d = new Date(start); d.setUTCDate(d.getUTCDate() + 7 * i + 6); return d.toISOString().slice(0, 10); };
+    const paintKev = () => { const C = cat.filter(k => catOk(k, 'range')); const wk = Array.from({ length: 26 }, (_, i) => { const a0 = weekOf(i), a1 = weekEnd(i); const ks = C.filter(k => k.added >= a0 && k.added <= a1); return { i, a0, a1, added: ks.length, ransom: ks.filter(k => k.ransomware === 'Known').length }; });
+      kevChart.replaceChildren(); kevChart.classList.add('fig'); kevChart.style.minHeight = '200px'; const Wd = kevChart.clientWidth || 600, H = 200, m = { t: 10, r: 8, b: 24, l: 30 };
+      const x = d3.scaleBand().domain(wk.map(w => w.i)).range([m.l, Wd - m.r]).paddingInner(.25); const y = d3.scaleLinear().domain([0, d3.max(wk, w => w.added) || 1]).nice().range([H - m.b, m.t]);
+      const svg = d3.select(kevChart).append('svg').attr('width', Wd).attr('height', H).attr('role', 'img').attr('aria-label', 'Vulnerabilities added to CISA KEV per week');
+      svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('class', 'gline').attr('x1', m.l).attr('x2', Wd - m.r).attr('y1', d => y(d)).attr('y2', d => y(d));
+      svg.append('g').attr('class', 'ax').selectAll('text').data(y.ticks(4)).join('text').attr('x', m.l - 6).attr('y', d => y(d) + 4).attr('text-anchor', 'end').text(d => d3.format('~s')(d));
+      const sel = (w) => !F.from || (w.a1 >= F.from && w.a0 <= F.to);
+      const g = svg.append('g'); for (const w of wk) { const op = sel(w) ? 1 : .25; g.append('rect').attr('x', x(w.i)).attr('width', x.bandwidth()).attr('y', y(w.added - w.ransom)).attr('height', y(0) - y(w.added - w.ransom)).attr('rx', VC.theme() === 'console' ? 2 : 0).style('fill', 'var(--c2)').style('opacity', op); g.append('rect').attr('x', x(w.i)).attr('width', x.bandwidth()).attr('y', y(w.added)).attr('height', y(0) - y(w.ransom)).style('fill', 'var(--r)').style('opacity', op); }
+      const every = Math.max(1, Math.ceil(26 / (Wd < 520 ? 4 : 7))); svg.append('g').attr('class', 'ax').selectAll('text').data(wk.filter(w => w.i % every === 0)).join('text').attr('x', w => x(w.i) + x.bandwidth() / 2).attr('y', H - 6).attr('text-anchor', 'middle').text(w => d3.timeFormat('%b %-d')(new Date(w.a0 + 'T12:00:00Z')));
+      const tip = VC.tip(kevChart); const idxAt = (px) => Math.max(0, Math.min(25, Math.floor((px - m.l) / x.step())));
+      const brush = d3.brushX().extent([[m.l, m.t], [Wd - m.r, H - m.b]]).on('end', (ev) => { if (!ev.sourceEvent) return; if (!ev.selection) { const [px] = d3.pointer(ev.sourceEvent, svg.node()); const w = wk[idxAt(px)]; if (F.from === w.a0 && F.to === w.a1) { F.from = F.to = ''; } else { F.from = w.a0; F.to = w.a1; } } else { const a = wk[idxAt(ev.selection[0] + 1)], b2 = wk[idxAt(ev.selection[1] - 1)]; F.from = a.a0; F.to = b2.a1; } sync(); paint(); });
+      const bg = svg.append('g').attr('class', 'brush').call(brush); bg.select('.overlay').style('cursor', 'pointer').on('pointermove.tip', (e) => { const [px] = d3.pointer(e, kevChart); const w = wk[idxAt(d3.pointer(e, svg.node())[0])]; tip.show(['Week of ' + VC.dfmt(w.a0), w.added + ' added to KEV', w.ransom + ' linked to ransomware', 'Click to filter · drag for a range'], px, 4); }).on('pointerleave.tip', () => tip.hide());
+      bg.selectAll('.selection').style('fill', 'var(--c)').style('fill-opacity', .12).style('stroke', 'var(--c)');
+      // keyboard: one focusable control per week
+      const kb = mk('div', 'sr'); for (const w of wk) { const b = mk('button', '', 'Week of ' + VC.dfmt(w.a0) + ': ' + w.added + ' added'); b.type = 'button'; b.addEventListener('click', () => { if (F.from === w.a0 && F.to === w.a1) F.from = F.to = ''; else { F.from = w.a0; F.to = w.a1; } sync(); paint(); }); kb.append(b); } kevChart.append(kb);
+      const sub = bodies.get(kevC); sub.replaceChildren(); const tot = d3.sum(wk.filter(sel), w => w.added); sub.append(mk('p', 'sub', fmt(tot) + ' added' + (F.from ? ' in the selected weeks' : ' in 26 weeks') + (active() && !F.from ? ' for this selection' : '') + '.')); };
+
+    /* breakdown: platforms, vendors, weaknesses */
+    const paintBrk = () => { const b = bodies.get(brkC); b.replaceChildren(); const cols = mk('div', 'brk');
+      const list = (title, key, skip, labelOf) => { const box = mk('div'); box.append(mk('h3', '', title)); const agg = new Map();
+        for (const r of rows) { if (!rowOk(r, skip)) continue; const v = r[key]; if (!v) continue; const k = key === 'vendor' ? vkey(v) : v; const e = agg.get(k) || { v, P1: 0, P2: 0, n: 0 }; e.n++; if (r.priority === 'P1') e.P1++; else if (r.priority === 'P2') e.P2++; agg.set(k, e); }
+        let items = [...agg.values()].sort((a, b2) => (b2.P1 * 3 + b2.P2) - (a.P1 * 3 + a.P2) || b2.n - a.n); const cur = F[skip]; const curItem = cur && items.find(i => (key === 'vendor' ? vkey(i.v) === vkey(cur) : i.v === cur));
+        items = items.slice(0, 7); if (curItem && !items.includes(curItem)) items.push(curItem); const mx = d3.max(items, i => i.P1 + i.P2) || 1;
+        if (!items.length) box.append(mk('p', 'empty', 'None.'));
+        for (const it of items) { const on = curItem === it; const btn = mk('button', 'bk' + (on ? ' on' : '')); btn.type = 'button'; btn.setAttribute('aria-pressed', String(on)); btn.title = (on ? 'Remove filter: ' : 'Filter to ') + labelOf(it.v);
+          const nm = mk('span', 'n', labelOf(it.v)); const bar = mk('span', 'b'); const i1 = mk('i'); i1.style.width = (100 * it.P1 / mx) + '%'; const i2 = mk('i'); i2.style.cssText = 'left:' + (100 * it.P1 / mx) + '%;width:' + (100 * it.P2 / mx) + '%;background:var(--a)'; bar.append(i1, i2);
+          btn.append(nm, bar, mk('span', 'c num', it.P1 + ' · ' + it.P2)); btn.addEventListener('click', () => set(skip, it.v)); box.append(btn); }
+        return box; };
+      cols.append(list('Platforms', 'platform', 'plat', v => v), list('Vendors', 'vendor', 'vendor', v => v), list('Weaknesses', 'cwe', 'cwe', v => cweName(v)));
+      b.append(cols, legend([['var(--r)', 'P1 exploited'], ['var(--a)', 'P2 this week']])); };
+
+    /* deadlines */
+    const paintDd = (R) => { const b = bodies.get(ddC); b.replaceChildren(); const buckets = { P1: {}, P2: {}, P3: {} }; for (const p in buckets) buckets[p] = { overdue: 0, d3: 0, d7: 0, d30: 0, later: 0 };
+      for (const r of R) { if (r.priority === 'P4' || !r.sla_due) continue; const d = days(today, r.sla_due); buckets[r.priority][d < 0 ? 'overdue' : d <= 3 ? 'd3' : d <= 7 ? 'd7' : d <= 30 ? 'd30' : 'later']++; }
+      const s = slaBars(buckets); if (!s.querySelector('.slabar')) b.append(mk('p', 'empty', 'No open deadlines for this selection.')); b.append(s); };
+
+    /* since your last visit / inventory (unfiltered) */
+    const inv = VC.inv(); const mineN = VC.lastVisit ? S.index.filter(x => VC.isMine(x[2])).length : 0; const invHits = inv.length ? rows.filter(r => VC.invHit(r, inv) && r.priority !== 'P4').length : null;
+    { const parts = []; if (VC.lastVisit && mineN) { const s = mk('span'); s.append(mk('b', '', fmt(mineN)), document.createTextNode(' new since your last visit (' + VC.fdt(VC.lastVisit) + ')')); parts.push(s, a('queue.html?flag=mine', 'Show them')); } if (invHits != null) { const s = mk('span'); s.append(mk('b', '', fmt(invHits)), document.createTextNode(' affect your inventory')); parts.push(s, a('queue.html?flag=inv', 'Open')); } if (parts.length) { mineRow.append(icon('bulb', 18), ...parts); mineRow.hidden = false; } }
+
+    paint = () => { const R = rows.filter(r => rowOk(r)); const ids = new Set(R.map(r => r.cve)); const P1 = R.filter(r => r.priority === 'P1');
+      const c = { P1: P1.length, P2: R.filter(r => r.priority === 'P2').length, overdue: R.filter(r => r.priority !== 'P4' && r.sla_due && r.sla_due < today).length, kev_7d: R.filter(r => r.kev_added && days(r.kev_added, today) <= 7).length, weaponized: R.filter(r => VC.isTrue(r.weaponized)).length, p1_fix_known: P1.filter(hasFix).length, new_view: R.filter(r => r.feed === 'CVE List').length };
+      paintBar(); paintBanner(R, c); paintTiles(c); paintEsc(ids); paintTop(R); paintKev(); paintBrk(); paintDd(R);
+      main.querySelectorAll('.card,.kt,.ban').forEach(e => { e.classList.remove('fadein'); void e.offsetWidth; e.classList.add('fadein'); }); };
+    paint();
+    let lastW = kevChart.clientWidth; new ResizeObserver(() => { const w = kevChart.clientWidth; if (Math.abs(w - lastW) > 4) { lastW = w; paintKev(); } }).observe(kevChart);
+    document.addEventListener('vc-theme', paintKev);
+
+    /* rail (not filtered) */
     const TR = S.track; const trc = card('Track record', 'check', { color: 'var(--g)', more: ['Details', 'track.html'] });
     if (TR) { const d = mk('div', 'in'); d.style.cssText = 'border:0;padding:0;background:none'; if (TR.graded) { d.append(mk('b', '', Math.round(100 * TR.recall) + '% flagged early'), mk('p', '', TR.called + ' of ' + TR.graded + ' newly exploited vulnerabilities were called before CISA confirmed them' + (TR.lead_median != null ? ', a median ' + TR.lead_median + ' days ahead.' : '.'))); } else { d.append(mk('b', '', fmt(TR.calls) + ' calls logged'), mk('p', '', 'Tracking since ' + VC.dfmt(TR.started) + '. Every early call is graded when CISA confirms exploitation; first results appear as that happens.')); } trc.append(d); }
+    const dh = card('Data health', 'pulse', { color: 'var(--g)', more: ['Details', 'about.html'] });
+    const notes = (ST && ST.notes) || []; const bad = (src) => notes.some(n => n.toLowerCase().startsWith(src) && /unreachable|failed/.test(n.toLowerCase()));
+    const fh = (FH && FH.rows) || [];
+    for (const [l, key] of [['CISA KEV', 'cisa kev'], ['CVE Program', 'cve'], ['FIRST EPSS', 'first epss'], ['Exploit feeds', 'exploit-db'], ['NIST NVD', 'nvd'], ['Distro advisories', 'distro']]) { const isBad = bad(key); const row = mk('div', 'hr' + (isBad ? ' bad' : '')); const f = fh.find(x => x.source.toLowerCase().includes(key.split(' ')[0])); row.append(icon(isBad ? 'alert' : 'check', 16), mk('span', '', l), mk('small', '', isBad ? 'unreachable this run' : (f && f.source_updated ? 'updated ' + VC.fdt(f.source_updated) : 'ok'))); dh.append(row); }
+    if (ST && ST.stale) dh.append(mk('p', 'err', 'The latest refresh failed; showing the last good data.'));
+    const wl = card('Watch list', 'layers', { sub: 'Vendors and products always kept in view.' });
+    for (const [n, v] of (S.watch || []).slice(0, 8)) { const r = mk('div', 'wl'); r.append(a('queue.html?q=' + encodeURIComponent(n), n.replace(/\b\w/g, x => x.toUpperCase())), mk('small', 'num', fmt(v) + ' in view')); wl.append(r); }
+    const qa = card('Quick actions', 'bulb');
+    const q = (t, ic, href, fn) => { const e = href ? mk('a', 'qa') : mk('button', 'qa'); if (href) e.href = href; else { e.type = 'button'; e.addEventListener('click', fn); } e.append(icon(ic, 17), document.createTextNode(t)); return e; };
+    qa.append(q(inv.length ? 'Replace inventory CSV (' + inv.length + ' entries)' : 'Load inventory CSV', 'upload', null, () => VC.inventoryPicker(() => location.reload())), q('Export P1 + P2 for tickets (current selection)', 'download', null, () => VC.exportCsv(rows.filter(r => rowOk(r) && (r.priority === 'P1' || r.priority === 'P2')))), q('Subscribe via RSS', 'rss', 'feed.xml'), q('Learn the weakness types', 'book', 'learn.html'));
     rail.append(trc, dh, wl, qa);
+    const ins = (I && I.rows) || []; const pick = ins.find(x => x.id === 'edge') || ins[0];
     if (pick) { const ic = card('Insight', 'bulb', { color: 'var(--a)', more: ['More', 'threats.html#insights'] }); const d = mk('div', 'in'); d.style.cssText = 'border:0;padding:0;background:none'; d.append(mk('h3', '', pick.title), mk('b', '', pick.value), mk('p', '', pick.text)); if (pick.link) d.append(a(pick.link, 'Explore →')); ic.append(d); rail.append(ic); }
   });
 }
