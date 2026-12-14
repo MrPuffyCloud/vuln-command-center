@@ -46,6 +46,8 @@ pipeline/state.py                change tracking, deadlines, daily history
 pipeline/validate.py             publish gate (row counts, freshness, shape)
 pipeline/learn.py                timelines, insights, briefs + archive, RSS, weakness library counts
 pipeline/sitegen.py              summary.json for the home page, per-CVE and per-platform shards
+pipeline/forecast.py             prediction ledger: logs every early call and grades it against CISA KEV
+pipeline/vendors.py              vendor league table from the KEV catalog and CVE publication dates
 pipeline/knowledge/              hand-written explainer content
 pipeline/watchlist.txt           vendor/product keywords to always keep in view
 web/*.html                       nine static pages (see Pages); each loads data/*.json
@@ -64,12 +66,20 @@ web/assets/pages.js              one renderer per page, picked by <body data-pag
 | `queue.html` | Full remediation queue. Filters live in the address (`?q=`, `pri=P1,P2`, `plat=`, `feed=kev`, `flag=overdue|weap|new|mine|inv|fix`, `sort=`), so any view can be shared |
 | `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes |
 | `threats.html` | Ticker, insights, exploitation radar, 72-hour intake, KEV weeks, top vendors, daily trend |
+| `track.html` | Track record: every early (P1/P2 before KEV) call, logged at the time and graded when CISA confirms exploitation; hits, misses, warning time, better-than-chance check |
+| `vendors.html` | Vendor league table: confirmed exploitation per vendor (24 months, all time), days from disclosure to exploitation, share exploited at disclosure, ransomware, repeat weaknesses |
 | `platforms.html` / `platform.html?p=` | Blast-radius grid, and one page per platform |
 | `briefings.html` | Today's brief, changes since the last sync (`#changes`), weekly archive (`#2026-W50`) |
 | `learn.html` | Glossary and the weakness library (`#CWE-79`) |
 | `about.html` | Sources, validation, priority and deadline rules, limitations, privacy |
 
 The look switch in the top bar flips between **Console** (default) and **Matrix** (the original control-room look); the choice is kept in the browser. Old single-page links (`index.html#cve-…`, `#platform-…`, `#learn-…`, `#brief-…`) redirect to the new pages.
+
+## Prediction ledger
+
+`ledger.json` is carried from run to run through the published site, like `history.json`. It can't be
+rebuilt, so the validation gate refuses to publish a ledger that restarted or lost more than 20% of its
+entries; the last good data stays up instead. Entries that never reach KEV are dropped after 400 days.
 
 ## Learning and engagement features
 

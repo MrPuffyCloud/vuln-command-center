@@ -9,8 +9,9 @@ import datetime as dt, json, os, sys
 
 new_dir, prev_dir = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
 REQUIRED = ["vulns.json", "kev_catalog.json", "intake.json", "feed_health.json", "changes.json", "history.json", "status.json",
-            "insights.json", "brief.json", "briefs.json", "weaknesses.json", "summary.json"]
-NO_ROWS = ("status.json", "changes.json", "brief.json", "weaknesses.json", "summary.json")
+            "insights.json", "brief.json", "briefs.json", "weaknesses.json", "summary.json", "ledger.json", "track.json",
+            "vendors.json", "kev_published.json"]
+NO_ROWS = ("status.json", "changes.json", "brief.json", "weaknesses.json", "summary.json", "track.json", "kev_published.json")
 problems = []
 
 
@@ -54,6 +55,18 @@ if not problems:
     pk = load(prev_dir, "kev_catalog.json") if prev_dir else None
     if isinstance(pk, dict) and pk.get("rows") and len(kev) < len(pk["rows"]) - 25:
         problems.append(f"KEV catalog shrank from {len(pk['rows'])} to {len(kev)}")
+
+    # The prediction ledger can't be rebuilt, so never publish one that lost its history.
+    ps = load(prev_dir, "status.json") if prev_dir else None
+    pl = (ps.get("ledger") or {}) if isinstance(ps, dict) else {}
+    nl = new["ledger.json"]
+    if pl.get("entries"):
+        if pl.get("started") and nl.get("started") != pl["started"]:
+            problems.append(f"prediction ledger restarted ({pl['started']} -> {nl.get('started')}); previous ledger was not loaded")
+        elif len(nl["rows"]) < 0.8 * pl["entries"]:
+            problems.append(f"prediction ledger shrank from {pl['entries']} to {len(nl['rows'])} entries")
+    if len(new["vendors.json"]["rows"]) < 50:
+        problems.append(f"vendors.json has only {len(new['vendors.json']['rows'])} vendors")
 
 if problems:
     print("VALIDATION FAILED:")

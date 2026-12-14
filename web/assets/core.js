@@ -60,7 +60,7 @@ VC.theme = () => document.documentElement.dataset.theme || 'console';
 VC.setTheme = (t) => { document.documentElement.dataset.theme = t; store.set('vcTheme', t); document.querySelectorAll('.theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); document.dispatchEvent(new CustomEvent('vc-theme')); };
 
 /* ---------- shell ---------- */
-const NAV = [['index.html', 'home', 'dash', 'Dashboard'], ['queue.html', 'queue', 'wrench', 'Remediation queue'], ['threats.html', 'threats', 'radar', 'Threat intelligence'],
+const NAV = [['index.html', 'home', 'dash', 'Dashboard'], ['queue.html', 'queue', 'wrench', 'Remediation queue'], ['threats.html', 'threats', 'radar', 'Threat intelligence'], ['track.html', 'track', 'check', 'Track record'], ['vendors.html', 'vendors', 'trend', 'Vendor league'],
   ['platforms.html', 'platforms', 'grid', 'Platforms'], ['briefings.html', 'briefings', 'doc', 'Briefings'], ['learn.html', 'learn', 'book', 'Learn'], ['about.html', 'about', 'info', 'Sources & method']];
 VC.shell = () => {
   const page = document.body.dataset.page;
@@ -185,7 +185,7 @@ VC.barChart = (host, data, opts) => {
   // data: [{x: Date, segs: [[value, color]], label, lines:[]}]
   host.classList.add('fig'); host.style.minHeight = (opts.h || 200) + 'px';
   VC.whenSized(host, (Wd) => { host.replaceChildren(); const H = opts.h || 200, m = { t: 10, r: 8, b: 24, l: 34 };
-    const x = d3.scaleBand().domain(data.map((d, i) => i)).range([m.l, Wd - m.r]).paddingInner(opts.pad ?? .25);
+    const x = d3.scaleBand().domain(data.map((d, i) => i)).range([m.l, Math.min(Wd - m.r, m.l + Math.max(1, data.length) * 64)]).paddingInner(opts.pad ?? .25);
     const y = d3.scaleLinear().domain([0, d3.max(data, d => d3.sum(d.segs, s => s[0])) || 1]).nice().range([H - m.b, m.t]);
     const svg = d3.select(host).append('svg').attr('width', Wd).attr('height', H).attr('role', 'img').attr('aria-label', opts.aria || 'Chart');
     svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('class', 'gline').attr('x1', m.l).attr('x2', Wd - m.r).attr('y1', d => y(d)).attr('y2', d => y(d));

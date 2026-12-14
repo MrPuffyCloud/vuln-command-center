@@ -306,3 +306,11 @@ a.br:hover .nm{color:var(--c2);text-decoration:underline}
 .tick .tv{flex:1;overflow:hidden;white-space:nowrap;padding:8px 0}
 .tick .tr{display:inline-flex;gap:40px;padding-left:20px}.tick b{color:var(--r);margin-right:6px}
 @media (prefers-reduced-motion:no-preference){.tick .tr{animation:tk 120s linear infinite}@keyframes tk{to{transform:translateX(-50%)}}}
+
+/* track record and vendor league */
+.callit{margin:0;font-size:13.5px;color:var(--ink2);border:1px solid color-mix(in srgb,var(--g) 40%,transparent);background:color-mix(in srgb,var(--g) 7%,transparent);border-radius:var(--rad-s);padding:9px 12px}
+.callit b{color:var(--g)}
+.sortb{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;white-space:nowrap}
+.sortb:hover{color:var(--ink)}
+.sortb:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.tbl .tag{white-space:normal}
