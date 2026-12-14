@@ -11,7 +11,7 @@ import datetime as dt
 import statistics
 
 RANK = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
-FIELDS = ["cve", "first_seen", "best", "flagged", "reasons", "published", "vendor", "product", "platform", "kev_added", "epss_at_flag"]
+FIELDS = ["cve", "first_seen", "best", "flagged", "reasons", "published", "vendor", "product", "platform", "kev_added", "epss_at_flag", "rules"]
 I = {f: i for i, f in enumerate(FIELDS)}
 KEEP_DAYS = 400  # entries that never reach KEV are dropped after this
 
@@ -37,22 +37,29 @@ def reasons_of(r):
     return ",".join(out)
 
 
-def update(prev, rows, kev_by, stamp):
-    """Returns the new ledger. prev: previous ledger dict or None."""
+def update(prev, rows, kev_by, stamp, rules_version):
+    """Returns the new ledger. prev: previous ledger dict or None.
+    'rules' is the scoring-rules version in force when the call was made (or, for an entry
+    without a call, when it was first logged)."""
     today = stamp[:10]
-    led = {e[0]: list(e) for e in (prev or {}).get("rows", [])}
+    led = {}
+    for e in (prev or {}).get("rows", []):
+        e = list(e) + [None] * (len(FIELDS) - len(e))
+        if e[I["rules"]] is None:
+            e[I["rules"]] = "1"  # entries written before versioning were all made under version 1
+        led[e[0]] = e
     started = (prev or {}).get("started") or today
     for r in rows:
         c = r["cve"]
         if r["feed"] == "CISA KEV":
             # KEV now: if we never logged it before KEV, record that it happened (for the denominator)
             if c not in led and r.get("published") and r["published"][:10] >= started:
-                led[c] = [c, "", "", "", "", r["published"][:10], r.get("vendor", ""), r.get("product", ""), r.get("platform", ""), r.get("kev_added") or "", None]
+                led[c] = [c, "", "", "", "", r["published"][:10], r.get("vendor", ""), r.get("product", ""), r.get("platform", ""), r.get("kev_added") or "", None, rules_version]
             continue
         e = led.get(c)
         if e is None:
             e = led[c] = [c, r.get("first_seen") or stamp, r["priority"], "", "",
-                          (r.get("published") or "")[:10], r.get("vendor", ""), r.get("product", ""), r.get("platform", ""), "", None]
+                          (r.get("published") or "")[:10], r.get("vendor", ""), r.get("product", ""), r.get("platform", ""), "", None, rules_version]
         if e[I["kev_added"]]:
             continue
         if not e[I["best"]] or RANK[r["priority"]] < RANK.get(e[I["best"]], 9):
@@ -61,6 +68,7 @@ def update(prev, rows, kev_by, stamp):
             e[I["flagged"]] = stamp
             e[I["reasons"]] = reasons_of(r)
             e[I["epss_at_flag"]] = r.get("epss")
+            e[I["rules"]] = rules_version
     # outcomes from the whole KEV catalog (a CVE can reach KEV after it left our view)
     for c, e in led.items():
         k = kev_by.get(c)
@@ -134,8 +142,24 @@ def metrics(ledger, stamp):
     recent.sort(key=lambda x: x["flagged"], reverse=True)
     for x in recent:
         x["status"] = "reached KEV" if x["kev_added"] else "open"
+    by = {}
+    for e in rows:
+        v = by.setdefault(e[I["rules"]] or "1", {"version": e[I["rules"]] or "1", "calls": 0, "graded": 0, "called": 0, "leads": []})
+        v["calls"] += bool(e[I["flagged"]])
+        cls = classify(e)
+        if cls in ("called", "missed", "unseen"):
+            v["graded"] += 1
+            if cls == "called":
+                v["called"] += 1
+                v["leads"].append((_d(e[I["kev_added"]]) - _d(e[I["flagged"]])).days)
+    by_rules = []
+    for v in sorted(by.values(), key=lambda v: v["version"]):
+        leads = v.pop("leads")
+        v["recall"] = round(v["called"] / v["graded"], 3) if v["graded"] else None
+        v["lead_median"] = statistics.median(leads) if leads else None
+        by_rules.append(v)
     return {
-        "generated": stamp, "started": started,
+        "generated": stamp, "started": started, "by_rules": by_rules,
         "counts": {"logged": sum(1 for e in rows if e[I["best"]]), "calls": sum(1 for e in rows if e[I["flagged"]]),
                    "open_calls": len(open_calls), "kev_events": graded + len(no_window), "graded": graded,
                    "called": len(called), "missed": len(missed), "unseen": len(unseen), "no_window": len(no_window)},

@@ -75,6 +75,14 @@ web/assets/pages.js              one renderer per page, picked by <body data-pag
 
 The look switch in the top bar flips between **Console** (default) and **Matrix** (the original control-room look); the choice is kept in the browser. Old single-page links (`index.html#cve-…`, `#platform-…`, `#learn-…`, `#brief-…`) redirect to the new pages.
 
+## Scoring rules are versioned
+
+`priority_of()` in `pipeline/vulnwatch_pipeline.py` is the scoring logic. `pipeline/rules.json` lists every
+version with its date, summary and a fingerprint of that function. If the function changes and no new
+version is added, the run stops (and the last good data stays up), so every call in the track record
+says which rules made it. To change the rules: edit `priority_of()`, then add a version to `rules.json`
+with the new fingerprint (`python -c "import sys; sys.path.insert(0,'pipeline'); import vulnwatch_pipeline as v; print(v.rules_fingerprint())"`).
+
 ## Prediction ledger
 
 `ledger.json` is carried from run to run through the published site, like `history.json`. It can't be

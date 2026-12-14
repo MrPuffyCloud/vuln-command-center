@@ -289,6 +289,8 @@ def parse(rec, kev=None):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    rules = load_rules()
+    rv = rules["versions"][-1]["version"]
     now = dt.datetime.now(dt.timezone.utc)
     kev = get(KEV_URL); delta = get(DELTA_URL)
     if not kev or not delta: sys.exit("source fetch failed")
@@ -378,7 +380,7 @@ def main():
     changes = state.apply_state(rows, prev_v, stamp)
     history = state.update_history(state.load_prev(PREV, "history.json"), rows, intake, stamp)
     dump = lambda name, obj: json.dump(obj, open(f"{OUT}/{name}", "w"), separators=(",", ":"))
-    ledger = forecast.update(state.load_prev(PREV, "ledger.json"), rows, kev_by, stamp)
+    ledger = forecast.update(state.load_prev(PREV, "ledger.json"), rows, kev_by, stamp, rv)
     forecast.annotate(rows, ledger)
     track = forecast.metrics(ledger, stamp)
     learn.add_timelines(rows)
@@ -394,6 +396,7 @@ def main():
     dump("vendors.json", vendors.league(cat, pub, stamp))
     dump("ledger.json", ledger)
     dump("track.json", track)
+    dump("rules.json", {"generated": stamp, **rules})
     lib = sitegen.add_examples(learn.weakness_library(rows, cat, stamp), rows)
     ins = learn.insights(rows, cat, lib, stamp)
     br = learn.brief(rows, changes, ins, lib, stamp)
@@ -445,11 +448,46 @@ def main():
     dump("history.json", history)
     dump("status.json", {"generated": stamp, "ok": True, "stale": False, "notes": notes,
                          "counts": {"in_view": len(rows), "new_records_72h": len(new_ids), "kev_recent": len(kev_recent), "missing": len(missing)},
-                         "ledger": {"started": ledger["started"], "entries": len(ledger["rows"])}})
+                         "ledger": {"started": ledger["started"], "entries": len(ledger["rows"])}, "rules_version": rv})
     print(stamp, "rows", len(rows), "kev_recent", len(kev_recent), "new", len(new_ids), "missing", len(missing))
     for n in notes:
         print("  ", n)
     print("   changes:", changes["counts"])
+
+
+def priority_of(r):
+    """The scoring rules. Any change here must add a new version to pipeline/rules.json
+    (the run stops if this function's fingerprint doesn't match the latest version), so the
+    public track record always says which rules made each call."""
+    s, expl, auto, epss = r["cvss"] or 0, r["exploitation"], r["automatable"], r.get("epss") or 0
+    if r["feed"] == "CISA KEV" or expl == "active":
+        return "P1"
+    if (expl == "poc" and s >= 7) or (s >= 9 and auto == "yes") or (epss >= 0.10 and s >= 7) \
+            or (r.get("weaponized") and s >= 7) or (r.get("poc_repos") and s >= 9):
+        return "P2"
+    if s >= 7:
+        return "P3"
+    return "P4"
+
+
+def rules_fingerprint():
+    """Hash of priority_of's logic (comments, docstring and formatting don't count)."""
+    import ast, hashlib, inspect, textwrap
+    fn = ast.parse(textwrap.dedent(inspect.getsource(priority_of))).body[0]
+    if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(getattr(fn.body[0], "value", None), ast.Constant):
+        fn.body = fn.body[1:]
+    return hashlib.sha256(ast.dump(fn, annotate_fields=False).encode()).hexdigest()[:16]
+
+
+def load_rules():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules.json")) as f:
+        rules = json.load(f)
+    cur = rules["versions"][-1]
+    fp = rules_fingerprint()
+    if cur["fingerprint"] != fp:
+        sys.exit(f"Scoring rules changed (fingerprint {fp}) but pipeline/rules.json still ends at version "
+                 f"{cur['version']} ({cur['fingerprint']}). Add a new version with a changelog entry.")
+    return rules
 
 
 def finalize(r):
@@ -472,15 +510,7 @@ def finalize(r):
     # priority
     s, expl, auto = r["cvss"] or 0, r["exploitation"], r["automatable"]
     epss = r.get("epss") or 0
-    if r["feed"] == "CISA KEV" or expl == "active":
-        pr = "P1"
-    elif (expl == "poc" and s >= 7) or (s >= 9 and auto == "yes") or (epss >= 0.10 and s >= 7) \
-            or (r.get("weaponized") and s >= 7) or (r.get("poc_repos") and s >= 9):
-        pr = "P2"
-    elif s >= 7:
-        pr = "P3"
-    else:
-        pr = "P4"
+    pr = priority_of(r)
     r["priority"] = pr
     r["priority_score"] = min(100, round(s * 6 + (40 if expl == "active" or r["feed"] == "CISA KEV" else 15 if expl == "poc" else 0)
                                          + (8 if auto == "yes" else 0) + (6 if r.get("impact") == "total" else 0)

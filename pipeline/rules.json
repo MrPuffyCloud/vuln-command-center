@@ -1,0 +1,17 @@
+{
+  "note": "Every change to priority_of() in vulnwatch_pipeline.py needs a new version here. The run stops if the code's fingerprint doesn't match the latest version.",
+  "versions": [
+    {
+      "version": "1",
+      "from": "2026-12-11",
+      "fingerprint": "70fbb9940a5a710e",
+      "summary": "Initial rules.",
+      "rules": {
+        "P1": "In CISA KEV, or CISA SSVC reports active exploitation.",
+        "P2": "CVSS 7+ with a CISA proof-of-concept rating, weaponized exploit code (Metasploit, Nuclei, Exploit-DB) or EPSS of 10% or more; or CVSS 9+ and automatable; or CVSS 9+ with public PoC repositories.",
+        "P3": "CVSS 7+ with no exploitation signal.",
+        "P4": "Everything else in view."
+      }
+    }
+  ]
+}
