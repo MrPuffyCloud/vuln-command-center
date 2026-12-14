@@ -57,6 +57,13 @@ def _date(s):
     if not s:
         return None
     s = s.strip()
+    try:
+        import email.utils
+        d = email.utils.parsedate_to_datetime(s)
+        if d:
+            return (d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc)
+    except (TypeError, ValueError, IndexError):
+        pass
     for f in ("%a, %d %b %Y %H:%M:%S %z", "%a, %d %b %Y %H:%M:%S %Z", "%a, %d %b %Y %H:%M %z", "%d %b %Y %H:%M:%S %z"):
         try:
             d = dt.datetime.strptime(s, f)
@@ -237,31 +244,84 @@ def sec_filings(fetch_json, now, days=120):
 HHS_URL = "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf"
 
 
+def _hhs_csv(timeout=60):
+    """Ask the portal for its CSV export: load the page (session cookie + form state), then submit the
+    form with the CSV export control, exactly as the CSV button does. Returns (csv_text, diagnostic)."""
+    import http.cookiejar, urllib.request
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    hdr = dict(BROWSER_UA, Accept="text/html,application/xhtml+xml,*/*")
+    page = op.open(urllib.request.Request(HHS_URL, headers=hdr), timeout=timeout).read().decode("utf-8", "replace")
+    fm = re.search(r"<form\b([^>]*)>(.*?)</form>", page, re.S | re.I)
+    if not fm:
+        return None, "no form on the page"
+    attrs, body = fm.group(1), fm.group(2)
+    fid = (re.search(r'\bid="([^"]+)"', attrs) or [None, ""])[1]
+    action = html.unescape((re.search(r'\baction="([^"]+)"', attrs) or [None, HHS_URL])[1])
+    fields = {}
+    for m in re.finditer(r"<input\b([^>]*)>", body, re.I):
+        a = m.group(1)
+        n = re.search(r'\bname="([^"]+)"', a)
+        if not n:
+            continue
+        t = (re.search(r'\btype="([^"]+)"', a) or [None, "text"])[1].lower()
+        if t in ("submit", "button", "image", "checkbox", "radio"):
+            continue
+        v = re.search(r'\bvalue="([^"]*)"', a)
+        fields[n.group(1)] = html.unescape(v.group(1)) if v else ""
+    # the CSV control: PrimeFaces puts the label on an image inside a command link, so look around each "csv"
+    ctrl = None
+    for m in re.finditer(r"csv", body, re.I):
+        win = body[max(0, m.start() - 900):m.start() + 200]
+        sp = re.findall(r"addSubmitParam\(\s*'[^']+'\s*,\s*\{\s*'([^']+)'", win)
+        if sp:
+            ctrl = sp[-1]
+            break
+        ids = re.findall(r"<(?:a|button|input)\b[^>]*\b(?:id|name)=\"([^\"]+)\"", body[max(0, m.start() - 900):m.start() + 1])
+        if ids:
+            ctrl = ids[-1]
+            break
+    if not ctrl or not fid:
+        return None, f"no CSV control found (form {fid or '?'}, {len(fields)} fields)"
+    fields[fid] = fid
+    fields[ctrl] = ctrl
+    url = urllib.parse.urljoin(HHS_URL, action)
+    data = urllib.parse.urlencode(fields).encode()
+    r = op.open(urllib.request.Request(url, data=data, headers=dict(hdr, **{"Content-Type": "application/x-www-form-urlencoded", "Referer": HHS_URL})), timeout=timeout)
+    b = r.read()
+    txt = b.decode("utf-8-sig", "replace")
+    if "Name of Covered Entity" not in txt[:2000]:
+        return None, f"export returned {r.headers.get('Content-Type')} {len(b)} bytes (control {ctrl})"
+    return txt, f"CSV {len(b)} bytes"
+
+
 def hhs_breaches(fetch_raw, now, days=90):
-    """Rows from the HHS OCR breach portal's results table (first page of the public report)."""
-    b = fetch_raw(HHS_URL)
-    if not b:
+    """US healthcare breaches (500+ people) from the HHS OCR breach portal's CSV export."""
+    import csv, io
+    try:
+        txt, diag = _hhs_csv()
+    except Exception as e:
+        txt, diag = None, f"{type(e).__name__}: {e}"[:200]
+    if not txt:
+        print("   HHS export:", diag)
         return None
-    page = _text(b)
     out = []
-    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S | re.I):
-        cells = [_strip(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
-        cells = [c for c in cells if c != ""]
-        di = next((i for i, c in enumerate(cells) if re.fullmatch(r"\d{2}/\d{2}/\d{4}", c)), None)
-        if di is None or di < 3 or len(cells) < di + 2:
+    for row in csv.DictReader(io.StringIO(txt)):
+        g = lambda *ks: next((row[k].strip() for k in ks if k in row and row[k] is not None), "")
+        sub = g("Breach Submission Date")
+        try:
+            m, d_, y = sub.split("/")
+            sub = f"{y}-{int(m):02d}-{int(d_):02d}"
+        except ValueError:
             continue
-        n = cells[di - 1].replace(",", "")
-        if not n.isdigit():
-            continue
-        m, d_, y = cells[di].split("/")
-        sub = f"{y}-{m}-{d_}"
-        name_i = max(0, di - 4)
-        out.append({"entity": cells[name_i], "state": cells[name_i + 1] if di - name_i >= 3 else "", "entity_type": cells[di - 2] if di - name_i >= 3 else "",
-                    "individuals": int(n), "submitted": sub, "breach_type": cells[di + 1] if len(cells) > di + 1 else "",
-                    "location": cells[di + 2] if len(cells) > di + 2 else ""})
+        n = g("Individuals Affected").replace(",", "")
+        out.append({"entity": g("Name of Covered Entity"), "state": g("State"), "entity_type": g("Covered Entity Type"),
+                    "individuals": int(n) if n.isdigit() else 0, "submitted": sub, "breach_type": g("Type of Breach"),
+                    "location": g("Location of Breached Information")})
     cut = (now - dt.timedelta(days=days)).date().isoformat()
-    out = [r for r in out if r["submitted"] >= cut]
+    out = [r for r in out if r["submitted"] >= cut and r["entity"]]
     out.sort(key=lambda r: (r["submitted"], r["individuals"]), reverse=True)
+    print("   HHS export:", diag, f"{len(out)} rows in {days} days")
     return out
 
 
@@ -303,6 +363,9 @@ def build(fetch_json, fetch_raw, now, prev, vendor_names):
     link_vendors(stories, vendor_names)
     ok = sum(h["ok"] for h in health)
     down = ", ".join(h["source"] for h in health if not h["ok"])
+    for h in health:
+        if not h["ok"]:
+            print(f"   Feed probe {h['source']}:", probe(h["url"], BROWSER_UA))
     notes.append(f"News feeds: {ok} of {len(health)} reachable, {sum(s['outlets'] for s in stories)} articles in {len(stories)} stories (30 days)"
                  + (f"; no items from {down}" if down else ""))
     sec = sec_filings(fetch_json, now)
@@ -319,8 +382,6 @@ def build(fetch_json, fetch_raw, now, prev, vendor_names):
         notes.append("HHS breach portal: unreachable this run (showing previous rows)")
     else:
         fresh = len(hhs)
-        if not fresh:
-            print("   HHS probe:", probe(HHS_URL, BROWSER_UA))
         hhs = merge_prev(hhs, (prev or {}).get("hhs"), lambda r: (r["entity"], r["submitted"]), "submitted", now, 90)
         notes.append(f"HHS breach portal: {fresh} reports read, {len(hhs)} in 90 days")
     health += [{"source": "SEC EDGAR (8-K Item 1.05)", "url": "https://www.sec.gov/edgar/search/", "kind": "disclosure", "ok": "unreachable" not in notes[1], "items": len(sec)},
