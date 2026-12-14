@@ -286,7 +286,9 @@ def _hhs_csv(timeout=60):
             ctrl = ids[-1]
             break
     if not ctrl or not fid:
-        return None, f"no CSV control found (form {fid or '?'}, {len(fields)} fields)"
+        tags = re.sub(r"\s+", " ", " ".join(re.findall(r"<(?:input|button|a|div|table|span)\b[^>]{0,160}>", body)))[:1800]
+        scripts = " | ".join(x[:200] for x in re.findall(r"<script[^>]*>(.*?)</script>", page, re.S))[:1500]
+        return None, f"no CSV control found (form {fid or '?'}, {len(fields)} fields). Form tags: {tags} SCRIPTS: {scripts}"
     fields[fid] = fid
     fields[ctrl] = ctrl
     url = urllib.parse.urljoin(HHS_URL, action)
