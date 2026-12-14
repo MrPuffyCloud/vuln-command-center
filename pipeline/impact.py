@@ -284,16 +284,33 @@ def link_vendors(stories, vendor_names):
         s["vendors"] = sorted({v for v, p in pats if p.search(heads)})[:5]
 
 
+def probe(url, headers):
+    """One plain request for the run log: status, size and a short sample, to diagnose a source that yields nothing."""
+    import urllib.request, urllib.error
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+            b = r.read()
+            return f"HTTP {r.status}, {len(b)} bytes, {b.count(b'<tr')} <tr>, sample: {re.sub(r'[^ -~]', ' ', b[:160].decode('latin-1'))!r}"
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code} {e.reason}"
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"[:200]
+
+
 def build(fetch_json, fetch_raw, now, prev, vendor_names):
     notes = []
     stories, health = news(fetch_raw, now, (prev or {}).get("stories"))
     link_vendors(stories, vendor_names)
     ok = sum(h["ok"] for h in health)
-    notes.append(f"News feeds: {ok} of {len(health)} reachable, {sum(s['outlets'] for s in stories)} articles in {len(stories)} stories (30 days)")
+    down = ", ".join(h["source"] for h in health if not h["ok"])
+    notes.append(f"News feeds: {ok} of {len(health)} reachable, {sum(s['outlets'] for s in stories)} articles in {len(stories)} stories (30 days)"
+                 + (f"; no items from {down}" if down else ""))
     sec = sec_filings(fetch_json, now)
     if sec is None:
         sec = [r for r in ((prev or {}).get("sec") or [])]
         notes.append("SEC EDGAR: unreachable this run (showing previous filings)")
+        print("   SEC probe:", probe("https://efts.sec.gov/LATEST/search-index?q=%22Item%201.05%22&forms=8-K",
+                                      {"User-Agent": os.environ.get("SEC_USER_AGENT") or "VulnCommandCenter research (mrpuffycloud.github.io)"}))
     else:
         notes.append(f"SEC EDGAR: {len(sec)} Item 1.05 cybersecurity filings in 120 days")
     hhs = hhs_breaches(fetch_raw, now)
@@ -302,6 +319,8 @@ def build(fetch_json, fetch_raw, now, prev, vendor_names):
         notes.append("HHS breach portal: unreachable this run (showing previous rows)")
     else:
         fresh = len(hhs)
+        if not fresh:
+            print("   HHS probe:", probe(HHS_URL, BROWSER_UA))
         hhs = merge_prev(hhs, (prev or {}).get("hhs"), lambda r: (r["entity"], r["submitted"]), "submitted", now, 90)
         notes.append(f"HHS breach portal: {fresh} reports read, {len(hhs)} in 90 days")
     health += [{"source": "SEC EDGAR (8-K Item 1.05)", "url": "https://www.sec.gov/edgar/search/", "kind": "disclosure", "ok": "unreachable" not in notes[1], "items": len(sec)},
