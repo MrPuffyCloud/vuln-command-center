@@ -52,7 +52,8 @@ web/*.html                       nine static pages (see Pages); each loads data/
 web/assets/style.css             both looks: Console (default) and Matrix
 web/assets/core.js               shared shell: sidebar, search, health pill, look switch, helpers, charts
 web/assets/pages.js              one renderer per page, picked by <body data-page>
-.github/workflows/refresh.yml    2-hourly build + Pages deploy + monthly keep-alive
+.github/workflows/refresh.yml    build + Pages deploy; hourly safety-net schedule
+.github/workflows/heartbeat.yml  "Refresh timer": starts a refresh every 2 hours and keeps itself running
 ```
 
 ## Pages
@@ -92,7 +93,15 @@ republished marked as degraded and the run fails, so GitHub emails you.
 ## Operating it
 
 - **Refresh now:** Actions tab -> "Refresh and deploy" -> Run workflow.
-- **Change the schedule:** edit the first `cron` line in `.github/workflows/refresh.yml` (UTC).
+- **How refreshes are timed:** GitHub's own cron schedule is best effort and skipped most slots on
+  this repo, so the "Refresh timer" workflow is the clock. One timer run lasts about 5h20m, starts
+  "Refresh and deploy" at every odd UTC hour (even hour Eastern Standard Time), then starts the next
+  timer run. The `cron` in `refresh.yml` is a safety net: twice an hour it restarts the timer if it
+  has stopped, and refreshes only if the published data is more than 2h15m old. The timer also keeps
+  the safety-net schedule from being disabled after 60 quiet days.
+- **Start or restart the timer:** Actions tab -> "Refresh timer" -> Run workflow. To stop it, disable
+  the "Refresh timer" workflow and cancel its running run.
+- **Change the refresh interval:** edit the odd-hour rule in `.github/workflows/heartbeat.yml`.
 - **Change the watch list:** edit `pipeline/watchlist.txt`. This repo is public, so the list is visible.
 - **Better NVD coverage:** request a free key at https://nvd.nist.gov/developers/request-an-api-key and
   add it as a repository secret named `NVD_API_KEY` (Settings -> Secrets and variables -> Actions).

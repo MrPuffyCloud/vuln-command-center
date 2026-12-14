@@ -1,0 +1,67 @@
+name: Refresh timer
+
+# GitHub's cron schedule is best effort and skips most slots on this repo, so this
+# workflow is the clock. One run stays alive for about 5h20m, starts "Refresh and
+# deploy" at every odd UTC hour (even hour Eastern Standard Time), then starts the
+# next copy of itself. A workflow may start workflow_dispatch runs with its own
+# GITHUB_TOKEN, so no personal token or outside service is needed.
+# If the chain ever breaks, the hourly safety-net schedule in refresh.yml restarts it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: refresh-timer
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Keep the refresh workflow's schedule enabled (GitHub turns it off after 60 quiet days)
+        run: gh api -X PUT "repos/$REPO/actions/workflows/refresh.yml/enable" || true
+
+      - name: Start a refresh at every odd UTC hour for the next 5h20m
+        run: |
+          dispatch() {
+            for i in 1 2 3 4 5; do
+              gh workflow run "$1" --repo "$REPO" --ref main && return 0
+              sleep $((i * 20))
+            done
+            echo "::error::Could not start $1"; return 1
+          }
+          # Catch-up: if this run started up to 20 minutes after a refresh slot and no
+          # refresh has started since that slot (a handover landed on the hour), start one now.
+          now=$(date +%s); slot=$(( now / 3600 * 3600 )); [ $(( (slot / 3600) % 2 )) -eq 0 ] && slot=$(( slot - 3600 ))
+          if [ $(( now - slot )) -lt 1200 ]; then
+            last=$(gh run list --repo "$REPO" --workflow refresh.yml --limit 20 --json createdAt,event --jq '[.[] | select(.event != "schedule")][0].createdAt // empty')
+            if [ -z "$last" ] || [ "$(date -d "$last" +%s)" -lt "$slot" ]; then echo "Catching up the $(date -u -d @"$slot" +%H:%M) UTC refresh"; dispatch refresh.yml || true; fi
+          fi
+          end=$(( $(date +%s) + 5*3600 + 20*60 ))
+          while :; do
+            now=$(date +%s)
+            next=$(( (now / 3600 + 1) * 3600 ))
+            [ $(( (next / 3600) % 2 )) -eq 0 ] && next=$(( next + 3600 ))
+            [ "$next" -gt "$end" ] && break
+            echo "Next refresh at $(date -u -d @"$next" +%H:%M) UTC"
+            sleep $(( next - now + 15 ))
+            dispatch refresh.yml || true
+          done
+
+      - name: Hand over to the next timer run
+        if: always()
+        run: |
+          for i in 1 2 3 4 5; do
+            gh workflow run heartbeat.yml --repo "$REPO" --ref main && exit 0
+            sleep $((i * 20))
+          done
+          echo "::error::Could not start the next timer run; the hourly safety net will restart it."
+          exit 1
