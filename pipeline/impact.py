@@ -252,10 +252,14 @@ def _hhs_csv(timeout=60):
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     hdr = dict(BROWSER_UA, Accept="text/html,application/xhtml+xml,*/*")
     page = op.open(urllib.request.Request(HHS_URL, headers=hdr), timeout=timeout).read().decode("utf-8", "replace")
-    fm = re.search(r"<form\b([^>]*)>(.*?)</form>", page, re.S | re.I)
-    if not fm:
+    forms = re.findall(r"<form\b([^>]*)>(.*?)</form>", page, re.S | re.I)
+    if not forms:
         return None, "no form on the page"
-    attrs, body = fm.group(1), fm.group(2)
+    pick = [f for f in forms if re.search(r"csv", f[1], re.I)] or [f for f in forms if "ViewState" in f[1] and "headerNavigation" not in f[0]]
+    if not pick:
+        ids = [(re.search(r'\bid="([^"]+)"', f[0]) or [None, "?"])[1] for f in forms]
+        return None, f"no form with a CSV control; forms: {ids}; page mentions csv: {bool(re.search('csv', page, re.I))}"
+    attrs, body = pick[0]
     fid = (re.search(r'\bid="([^"]+)"', attrs) or [None, ""])[1]
     action = html.unescape((re.search(r'\baction="([^"]+)"', attrs) or [None, HHS_URL])[1])
     fields = {}
