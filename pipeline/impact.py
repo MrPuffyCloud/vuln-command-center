@@ -304,6 +304,8 @@ def _hhs_csv(timeout=60):
             txt = b.decode("utf-8-sig", "replace")
             if "Name of Covered Entity" in txt[:3000]:
                 return txt, " > ".join(steps + [f"CSV {len(b)} bytes"])
+            if txt.lstrip().startswith("<?xml") or "xml" in (r.headers.get("Content-Type") or ""):
+                return txt, " > ".join(steps + [f"XML {len(b)} bytes; sample {re.sub(chr(10), ' ', txt[:700])!r}"])
             return None, " > ".join(steps + [f"export returned {r.headers.get('Content-Type')} {len(b)} bytes (control {ctrl})"])
         # only follow a link whose visible text is about viewing or researching breaches, never filing one
         cand = []
@@ -322,6 +324,29 @@ def _hhs_csv(timeout=60):
     return None, " > ".join(steps + ["gave up after 3 steps"])
 
 
+def _norm_key(k):
+    return re.sub(r"[^a-z]", "", str(k).lower())
+
+
+def _xml_records(txt):
+    """Rows from the portal's XML export: the repeated element whose children include the affected count."""
+    root = ET.fromstring(txt.encode("utf-8"))
+    best = []
+    for parent in root.iter():
+        kids = list(parent)
+        if len(kids) < 2:
+            continue
+        rows = []
+        for k in kids:
+            d = {c.tag.split("}")[-1]: (c.text or "").strip() for c in k}
+            d.update({a: v for a, v in k.attrib.items()})
+            if any("individual" in key.lower() or "affected" in key.lower() for key in d):
+                rows.append(d)
+        if len(rows) > len(best):
+            best = rows
+    return best
+
+
 def hhs_breaches(fetch_raw, now, days=90):
     """US healthcare breaches (500+ people) from the HHS OCR breach portal's CSV export."""
     import csv, io
@@ -333,8 +358,13 @@ def hhs_breaches(fetch_raw, now, days=90):
         print("   HHS export:", diag)
         return None
     out = []
-    for row in csv.DictReader(io.StringIO(txt)):
-        g = lambda *ks: next((row[k].strip() for k in ks if k in row and row[k] is not None), "")
+    if txt.lstrip().startswith("<"):
+        records = _xml_records(txt)
+    else:
+        records = list(csv.DictReader(io.StringIO(txt)))
+    for row in records:
+        row = {_norm_key(k): v for k, v in row.items() if k}
+        g = lambda *ks: next((str(row[_norm_key(k)]).strip() for k in ks if _norm_key(k) in row and row[_norm_key(k)] is not None), "")
         sub = g("Breach Submission Date")
         try:
             m, d_, y = sub.split("/")
