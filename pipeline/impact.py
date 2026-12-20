@@ -213,6 +213,14 @@ def sec_filings(fetch_json, now, days=120):
         hits = ((d or {}).get("hits") or {}).get("hits") or []
         if d is None:
             return None
+        if frm == 0 and not hits:
+            for label, params in [("plain", {"q": "cybersecurity"}), ("8-K", {"q": "cybersecurity", "forms": "8-K"}),
+                                  ("8-K+dates", {"q": "cybersecurity", "forms": "8-K", "dateRange": "custom", "startdt": start, "enddt": now.date().isoformat()}),
+                                  ("phrase+8-K", {"q": '"Material Cybersecurity Incidents"', "forms": "8-K"}),
+                                  ("category", {"q": '"Material Cybersecurity Incidents"', "category": "custom", "forms": "8-K", "dateRange": "custom", "startdt": start, "enddt": now.date().isoformat()})]:
+                dd = fetch_json("https://efts.sec.gov/LATEST/search-index?" + urllib.parse.urlencode(params), headers=ua)
+                hh = ((dd or {}).get("hits") or {})
+                print(f"   SEC variant {label}: total {(hh.get('total') or {}).get('value')}, keys {list((dd or {}).keys())[:6]}, first {str((hh.get('hits') or [{}])[0])[:300]}")
         if frm == 0:
             tot = ((d.get("hits") or {}).get("total") or {})
             smp = [(h.get("_id"), {k: (h.get("_source") or {}).get(k) for k in ("form", "file_type", "items", "file_date", "root_forms")}) for h in hits[:3]]
