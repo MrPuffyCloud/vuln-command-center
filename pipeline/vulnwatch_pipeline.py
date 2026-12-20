@@ -22,7 +22,7 @@ import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import enrich, state, learn, sitegen  # noqa: E402
-import forecast, vendors, impact
+import forecast, vendors, impact, attackmap
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -409,6 +409,9 @@ def main():
         v["news_count"] = len(hits)
     dump("vendors.json", lg)
     dump("impact.json", imp)
+    am, n9 = attackmap.build(stamp, state.load_prev(PREV, "attackmap.json"))
+    notes.append(n9)
+    dump("attackmap.json", am)
     dump("ledger.json", ledger)
     dump("track.json", track)
     dump("rules.json", {"generated": stamp, **rules})

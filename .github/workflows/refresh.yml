@@ -73,7 +73,7 @@ jobs:
       - name: Fetch the previous published data (state + last-known-good)
         run: |
           mkdir -p prev
-          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses summary ledger track vendors kev_published rules nvd_cache impact; do
+          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses summary ledger track vendors kev_published rules nvd_cache impact attackmap; do
             curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
           done
           curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/feed.xml" -o prev/feed.xml || rm -f prev/feed.xml
@@ -85,6 +85,7 @@ jobs:
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          CLOUDFLARE_RADAR_TOKEN: ${{ secrets.CLOUDFLARE_RADAR_TOKEN }}
           SITE_URL: ${{ steps.pages.outputs.base_url }}/
         run: |
           mkdir -p site/data

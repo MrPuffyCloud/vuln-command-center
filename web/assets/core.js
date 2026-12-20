@@ -225,5 +225,5 @@ VC.legacyRedirect = () => { const h = decodeURIComponent(location.hash.slice(1))
   else if (h === 'queue-card' || h === 'queue') to = 'queue.html'; else if (h === 'learn') to = 'learn.html'; else if (h === 'feeds' || h === 'sources') to = 'about.html'; else if (h === 'blast') to = 'platforms.html'; else if (h === 'brief' || h === 'changes') to = 'briefings.html'; else if (h === 'insights' || h === 'pulse-card') to = 'threats.html';
   if (to) { location.replace(to); return true; } return false; };
 
-VC.boot = (render) => { if (document.body.dataset.page === 'home' && VC.legacyRedirect()) return; const main = VC.shell(); Promise.resolve(render(main)).catch(e => { console.error(e); main.append(mk('p', 'err', 'Something went wrong loading this page: ' + e.message)); }); };
+VC.boot = (render) => { if (document.body.dataset.page === 'home' && VC.legacyRedirect()) return; const main = document.body.dataset.page === 'attackmap' ? document.getElementById('main') : VC.shell(); Promise.resolve(render(main)).catch(e => { console.error(e); main.append(mk('p', 'err', 'Something went wrong loading this page: ' + e.message)); }); };
 })();

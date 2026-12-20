@@ -246,6 +246,7 @@ function threats(main) {
   return Promise.all([VC.data('summary.json'), VC.dataOr('insights.json'), VC.dataOr('intake.json'), VC.dataOr('history.json')]).then(([S, I, IN, H]) => {
     const T = S.ticker || []; if (T.length) { const tk = mk('div', 'tick'); tk.append(mk('span', 'tl', 'EXPLOITED')); const tv = mk('div', 'tv'); const tr = mk('div', 'tr'); for (let k = 0; k < 2; k++) for (const r of T) { const s = mk('a'); s.href = VC.cveUrl(r.cve); s.style.cssText = 'color:var(--ink);text-decoration:none'; s.append(mk('b', '', r.cve), document.createTextNode(VC.label(r))); tr.append(s); } tv.append(tr); tk.append(tv); main.append(tk); }
     const ins = card('Insights', 'bulb', { id: 'insights', color: 'var(--a)', sub: 'Patterns computed from the last 12 months of CISA KEV and the current view.' }); const ib = mk('div', 'ins'); for (const x of (I && I.rows) || []) { const d = mk('div', 'in'); d.append(mk('h3', '', x.title), mk('b', '', x.value), mk('p', '', x.text)); if (x.link) d.append(a(x.link, 'Explore →')); ib.append(d); } ins.append(ib); main.append(ins);
+    const amHost = mk('div'); main.append(amHost); if (VC.attackCard) VC.attackCard(amHost);
     const tmHost = mk('div'); main.append(tmHost); threatMap(tmHost);
     const g = mk('div', 'grid2'); main.append(g);
     /* intake pulse */
@@ -631,6 +632,6 @@ function vendorsPage(main) {
   });
 }
 
-const PAGES = { home, queue, cve, threats, impact: impactPage, track, vendors: vendorsPage, platforms, platform, briefings, learn, about };
+const PAGES = { attackmap: (m) => VC.attackBoard(m), home, queue, cve, threats, impact: impactPage, track, vendors: vendorsPage, platforms, platform, briefings, learn, about };
 VC.boot((main) => (PAGES[document.body.dataset.page] || home)(main));
 })();

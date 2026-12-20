@@ -48,6 +48,7 @@ pipeline/learn.py                timelines, insights, briefs + archive, RSS, wea
 pipeline/sitegen.py              summary.json for the home page, per-CVE and per-platform shards
 pipeline/forecast.py             prediction ledger: logs every early call and grades it against CISA KEV
 pipeline/vendors.py              vendor league table from the KEV catalog and CVE publication dates
+pipeline/attackmap.py            global attack map data from Cloudflare Radar (needs CLOUDFLARE_RADAR_TOKEN)
 pipeline/impact.py               Impact section: SEC 8-K Item 1.05 filings, HHS breach portal, security news and advisories
 pipeline/knowledge/              hand-written explainer content
 pipeline/watchlist.txt           vendor/product keywords to always keep in view
@@ -66,6 +67,7 @@ web/assets/pages.js              one renderer per page, picked by <body data-pag
 | `index.html` | Dashboard: briefing banner, P1–P4 tiles with day-on-day change, escalations, top of the queue, KEV trend, "Where the risk is" (platforms, vendors, weaknesses), deadlines, data health, watch list, quick actions. Linked views: click a platform, vendor or weakness, or click or drag across KEV weeks, and every panel filters; filters live in the address (`?plat=`, `vendor=`, `cwe=`, `from=`/`to=`) so a view can be shared |
 | `queue.html` | Full remediation queue. Filters live in the address (`?q=`, `pri=P1,P2`, `plat=`, `feed=kev`, `flag=overdue|weap|new|mine|inv|fix`, `sort=`), so any view can be shared |
 | `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes |
+| `attackmap.html` | Full-screen Global Attack Board: origin → target routes of attacks mitigated by Cloudflare, attack level, top origins/targets/routes, click a country to focus (`?layer=l3|l7&range=1d|7d|28d&focus=US`) |
 | `threats.html` | Ticker, insights, threat map (platform slices, distance = time to deadline, size = EPSS; hover, tap or arrow keys), 72-hour intake, KEV weeks, top vendors, daily trend |
 | `impact.html` | Impact: official disclosures (SEC 8-K Item 1.05 filings; HHS healthcare breaches with people affected) and 30 days of headlines from reputable outlets and government advisories, grouped by event with outlet counts, linked to CVEs and vendors. Headlines and links only; no leak-site data; impact numbers only from regulators or quoted from the headline |
 | `track.html` | Track record: every early (P1/P2 before KEV) call, logged at the time and graded when CISA confirms exploitation; hits, misses, warning time, better-than-chance check |
@@ -126,6 +128,8 @@ republished marked as degraded and the run fails, so GitHub emails you.
 - **Better NVD coverage:** request a free key at https://nvd.nist.gov/developers/request-an-api-key and
   add it as a repository secret named `NVD_API_KEY` (Settings -> Secrets and variables -> Actions).
   Without it, only 25 unscored records are looked up per run.
+- **Attack map:** needs a free Cloudflare API token with the "Read Cloudflare Radar data" policy, stored as the
+  repository secret `CLOUDFLARE_RADAR_TOKEN`. Radar data is licensed CC BY-NC 4.0 (non-commercial).
 - **SEC requests:** SEC asks automated tools to identify themselves. Optionally add a repository secret
   `SEC_USER_AGENT` such as `Your Name your@email.com`; without it a generic identifier is sent.
 - **Failure emails:** GitHub sends them to whoever last edited the schedule; check
