@@ -213,6 +213,10 @@ def sec_filings(fetch_json, now, days=120):
         hits = ((d or {}).get("hits") or {}).get("hits") or []
         if d is None:
             return None
+        if frm == 0:
+            tot = ((d.get("hits") or {}).get("total") or {})
+            smp = [(h.get("_id"), {k: (h.get("_source") or {}).get(k) for k in ("form", "file_type", "items", "file_date", "root_forms")}) for h in hits[:3]]
+            print(f"   SEC search: total {tot}, {len(hits)} hits on page; sample {smp}"[:900])
         for h in hits:
             s = h.get("_source") or {}
             if "1.05" not in (s.get("items") or []) or str(s.get("file_type") or "").upper() not in ("8-K", "8-K/A"):
