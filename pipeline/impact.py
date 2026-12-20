@@ -206,25 +206,16 @@ def sec_filings(fetch_json, now, days=120):
     start = (now - dt.timedelta(days=days)).date().isoformat()
     ua = {"User-Agent": os.environ.get("SEC_USER_AGENT") or "VulnCommandCenter research (mrpuffycloud.github.io)"}
     out, seen = [], set()
-    for frm in (0, 100, 200):
-        q = urllib.parse.urlencode({"q": '"Material Cybersecurity Incidents"', "forms": "8-K,8-K/A", "dateRange": "custom", "startdt": start,
-                                    "enddt": now.date().isoformat(), "from": frm})
+    # one form per request: EDGAR full-text search returns nothing when several forms are combined
+    for form, frm in [("8-K", 0), ("8-K", 100), ("8-K/A", 0)]:
+        q = urllib.parse.urlencode({"q": '"Material Cybersecurity Incidents"', "category": "custom", "forms": form, "dateRange": "custom",
+                                    "startdt": start, "enddt": now.date().isoformat(), "from": frm})
         d = fetch_json("https://efts.sec.gov/LATEST/search-index?" + q, headers=ua)
         hits = ((d or {}).get("hits") or {}).get("hits") or []
         if d is None:
             return None
-        if frm == 0 and not hits:
-            for label, params in [("plain", {"q": "cybersecurity"}), ("8-K", {"q": "cybersecurity", "forms": "8-K"}),
-                                  ("8-K+dates", {"q": "cybersecurity", "forms": "8-K", "dateRange": "custom", "startdt": start, "enddt": now.date().isoformat()}),
-                                  ("phrase+8-K", {"q": '"Material Cybersecurity Incidents"', "forms": "8-K"}),
-                                  ("category", {"q": '"Material Cybersecurity Incidents"', "category": "custom", "forms": "8-K", "dateRange": "custom", "startdt": start, "enddt": now.date().isoformat()})]:
-                dd = fetch_json("https://efts.sec.gov/LATEST/search-index?" + urllib.parse.urlencode(params), headers=ua)
-                hh = ((dd or {}).get("hits") or {})
-                print(f"   SEC variant {label}: total {(hh.get('total') or {}).get('value')}, keys {list((dd or {}).keys())[:6]}, first {str((hh.get('hits') or [{}])[0])[:300]}")
         if frm == 0:
-            tot = ((d.get("hits") or {}).get("total") or {})
-            smp = [(h.get("_id"), {k: (h.get("_source") or {}).get(k) for k in ("form", "file_type", "items", "file_date", "root_forms")}) for h in hits[:3]]
-            print(f"   SEC search: total {tot}, {len(hits)} hits on page; sample {smp}"[:900])
+            print(f"   SEC {form}: {((d.get('hits') or {}).get('total') or {}).get('value')} matches; items seen {sorted({i for h in hits for i in ((h.get('_source') or {}).get('items') or [])})[:12]}")
         for h in hits:
             s = h.get("_source") or {}
             if "1.05" not in (s.get("items") or []) or str(s.get("file_type") or "").upper() not in ("8-K", "8-K/A"):
@@ -241,8 +232,6 @@ def sec_filings(fetch_json, now, days=120):
                         "filed": s.get("file_date") or "", "accession": adsh,
                         "url": f"https://www.sec.gov/Archives/edgar/data/{cik_i}/{adsh.replace('-', '')}/{fname}" if fname else
                                f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik_i}&type=8-K"})
-        if len(hits) < 100:
-            break
         time.sleep(0.3)
     out.sort(key=lambda r: r["filed"], reverse=True)
     # first filing per company is the initial report; later ones are updates
