@@ -554,3 +554,13 @@ body.am-board #app,body.am-board #main{height:100vh;padding:0;display:grid;grid-
 .bn-ring{transform-box:fill-box;transform-origin:center;animation:bnpulse 2.4s ease-out infinite}
 @keyframes bnpulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.6);opacity:0}}
 @media(max-width:700px){.ban.has-map{min-height:0;padding-top:150px}.ban.has-map .bin,.ban.has-map .bancap{max-width:100%}.ban.has-map:before{background:linear-gradient(180deg,rgba(8,26,40,0) 0,rgba(8,26,40,0) 110px,rgba(8,26,40,.92) 170px)}:root[data-theme=matrix] .ban.has-map:before{background:linear-gradient(180deg,rgba(2,8,6,0) 0,rgba(2,8,6,0) 110px,rgba(2,8,6,.94) 170px)}}
+
+/* attack board zoom */
+.ab-stage svg{touch-action:pan-y;cursor:grab}.ab-stage svg:active{cursor:grabbing}
+.ab-zoom path{vector-effect:non-scaling-stroke}
+.ab-zoombox{position:absolute;right:14px;top:10px;display:flex;flex-direction:column;gap:6px;z-index:3}
+.ab-zoombox button{width:34px;height:34px;font:600 18px/1 'JetBrains Mono',monospace;color:var(--ab-txt);background:color-mix(in srgb,var(--ab-bg) 85%,transparent);border:1px solid var(--ab-line);cursor:pointer}
+.ab-zoombox button:hover:not(:disabled){border-color:var(--ab-accent);color:var(--ab-ink)}
+.ab-zoombox button:disabled{opacity:.35;cursor:default}
+.ab-zoom circle{vector-effect:non-scaling-stroke}
+@media(max-width:800px){.ab-zoombox{flex-direction:row;right:8px;top:6px;gap:4px}.ab-zoombox button{width:30px;height:30px;font-size:16px}}

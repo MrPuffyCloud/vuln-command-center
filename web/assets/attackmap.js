@@ -156,7 +156,7 @@ VC.attackBoard = function (main) {
   const ctl = mk('div', 'ab-ctl'); const stage = mk('div', 'ab-stage'); const panel = mk('div', 'ab-panel'); const tick = mk('div', 'ab-tick'); const note = mk('div', 'ab-note');
   main.append(top, ctl, stage, note, panel, tick);
   const tickClock = () => { clk.textContent = new Date().toISOString().slice(11, 19) + ' UTC'; }; tickClock(); setInterval(tickClock, 1000);
-  const S = state(); let D = null, cur = null;
+  const S = state(); let D = null, cur = null, zt = null, zsize = '', forced = null;
   const btn = (t, on, fn) => { const b = mk('button', on ? 'on' : '', t); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.addEventListener('click', fn); return b; };
   const setFocus = (cc) => { S.focus = S.focus === cc ? '' : cc; sync(S, ''); paint(); };
   const paint = () => {
@@ -167,15 +167,16 @@ VC.attackBoard = function (main) {
     const msg = unavailable(D); if (msg) { stage.append(mk('p', 'ab-msg', msg)); return; }
     const L = D.M.layers[S.layer], R = L && L.ranges[S.range]; if (!R) { stage.append(mk('p', 'ab-msg', 'No data for this view.')); return; }
     lv.append(document.createTextNode('ATTACK LEVEL ')); const val = L.level && L.level.value; for (let i = 5; i >= 1; i--) lv.append(mk('i', i === val ? 'on l' + i : '', String(i))); if (L.level) lv.title = 'Yesterday\'s volume was ' + L.level.ratio + '× the 28-day median';
-    const W = stage.clientWidth || 1200, H = stage.clientHeight || 560; const svg = d3.select(stage).append('svg').attr('width', W).attr('height', H).attr('viewBox', [0, 0, W, H]).attr('role', 'img').attr('aria-label', 'Global attack board');
+    const W = forced ? forced[0] : (stage.clientWidth || 1200), H = forced ? forced[1] : (stage.clientHeight || 560); const svg = d3.select(stage).append('svg').attr('width', W).attr('height', H).attr('viewBox', [0, 0, W, H]).attr('role', 'img').attr('aria-label', 'Global attack board');
     const defs = svg.append('defs'); const gl = defs.append('filter').attr('id', 'am-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%'); gl.append('feGaussianBlur').attr('stdDeviation', 2.5).attr('result', 'b'); const mg = gl.append('feMerge'); mg.append('feMergeNode').attr('in', 'b'); mg.append('feMergeNode').attr('in', 'SourceGraphic');
     defs.append('filter').attr('id', 'am-blur').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%').append('feGaussianBlur').attr('stdDeviation', 5);
     const rad = Math.PI / 180, N = 83.5, Sth = -56, sc = Math.min((W - 32) / (2 * Math.PI), (H - 16) / ((N - Sth) * rad)); const spare = (H - 16) - sc * (N - Sth) * rad; const proj = d3.geoEquirectangular().scale(sc).translate([W / 2, 8 + spare / 2 + sc * N * rad]); const path = d3.geoPath(proj);
-    const grid = svg.append('g').attr('class', 'ab-grid'); for (let x = -180; x <= 180; x += 15) grid.append('path').attr('d', path({ type: 'LineString', coordinates: [[x, -60], [x, 85]] })); for (let y = -60; y <= 75; y += 15) grid.append('path').attr('d', path({ type: 'LineString', coordinates: d3.range(-180, 181, 5).map(x => [x, y]) }));
+    const zg = svg.append('g').attr('class', 'ab-zoom');
+    const grid = zg.append('g').attr('class', 'ab-grid'); for (let x = -180; x <= 180; x += 15) grid.append('path').attr('d', path({ type: 'LineString', coordinates: [[x, -60], [x, 85]] })); for (let y = -60; y <= 75; y += 15) grid.append('path').attr('d', path({ type: 'LineString', coordinates: d3.range(-180, 181, 5).map(x => [x, y]) }));
     const fnum = S.focus && D.C[S.focus] ? D.C[S.focus][3] : '';
-    svg.append('g').selectAll('path').data(D.land.features).join('path').attr('d', path).attr('class', f => 'ab-land' + (f.id === fnum ? ' on' : '')).attr('filter', 'url(#am-glow)').on('click', (e, f) => { const cc = Object.keys(D.C).find(k => D.C[k][3] === f.id); if (cc) setFocus(cc); });
+    zg.append('g').selectAll('path').data(D.land.features).join('path').attr('d', path).attr('class', f => 'ab-land' + (f.id === fnum ? ' on' : '')).attr('filter', 'url(#am-glow)').on('click', (e, f) => { const cc = Object.keys(D.C).find(k => D.C[k][3] === f.id); if (cc) setFocus(cc); });
     const css = getComputedStyle(document.body); const HOT = css.getPropertyValue('--ab-hot').trim(), MID = css.getPropertyValue('--ab-mid').trim(), LOW = css.getPropertyValue('--ab-low').trim(), OUT = css.getPropertyValue('--ab-out').trim(), DIM = css.getPropertyValue('--ab-dim').trim();
-    const g = svg.append('g'); const tip = VC.tip(stage);
+    const g = zg.append('g'); const tip = VC.tip(stage);
     cur = drawRoutes(g, D, proj, R.pairs, { focus: S.focus, maxLift: H * .32, liftK: .42, w0: .9, w1: 3, glow: true, period: 3600,
       color: (role, v) => role === 'in' ? HOT : role === 'out' ? OUT : role === 'dim' ? DIM : v > .55 ? HOT : v > .25 ? MID : LOW, dotR: v => 2.4 + 2 * v, dotColor: () => '#fff' });
     for (const it of cur.items) it.hit.on('pointerenter pointermove', (e) => { const [x, y] = d3.pointer(e, stage); tip.show([nameOf(D, it.p[0]).toUpperCase() + ' → ' + nameOf(D, it.p[1]).toUpperCase(), 'Share of attacks ' + pct(it.p[2]), 'Rank #' + (R.pairs.indexOf(it.p) + 1) + ' of ' + R.pairs.length, trendTxt(it.p[3]), 'Click to focus ' + nameOf(D, it.p[0])], x, y + 14); }).on('pointerleave', () => tip.hide()).on('click', () => setFocus(it.p[0]));
@@ -183,11 +184,28 @@ VC.attackBoard = function (main) {
     for (const [cc, v] of tg) { const a = ll(D, cc); if (!a) continue; const p = proj(a); const k = .6 + Math.min(1.4, (v || 1) / 6); g.append('circle').attr('class', 'ab-ring').attr('cx', p[0]).attr('cy', p[1]).attr('r', 10 * k); g.append('circle').attr('class', 'ab-ring r2').attr('cx', p[0]).attr('cy', p[1]).attr('r', 10 * k); g.append('circle').attr('cx', p[0]).attr('cy', p[1]).attr('r', 3.5).attr('class', 'ab-tg').style('cursor', 'pointer').on('click', () => setFocus(cc));
       if (placed.some(q => Math.abs(q[0] - p[0]) < 120 && Math.abs(q[1] - p[1]) < 22)) continue; placed.push(p); g.append('text').attr('class', 'ab-lbl').attr('x', p[0] + 10).attr('y', p[1] + 16).text(nameOf(D, cc).toUpperCase()); }
     for (const [cc] of R.origins) { const a = ll(D, cc); if (!a) continue; const p = proj(a); g.append('rect').attr('class', 'ab-or').attr('x', p[0] - 3).attr('y', p[1] - 3).attr('width', 6).attr('height', 6).style('cursor', 'pointer').on('click', () => setFocus(cc)).append('title').text(nameOf(D, cc)); }
+    /* zoom: wheel, pinch (two fingers) or the buttons; markers, labels and lines keep their on-screen size */
+    const marks = zg.selectAll('circle,rect,text').nodes().map((n) => n.tagName === 'circle' ? { n, t: 'c', r: +n.getAttribute('r') }
+      : n.tagName === 'rect' ? { n, t: 'r', cx: +n.getAttribute('x') + 3, cy: +n.getAttribute('y') + 3 } : { n, t: 't', ax: +n.getAttribute('x') - 10, ay: +n.getAttribute('y') - 16 });
+    const fitMarks = (k) => { for (const m of marks) {
+      if (m.t === 'c') m.n.setAttribute('r', m.r / k);
+      else if (m.t === 'r') { const h = 3 / k; m.n.setAttribute('x', m.cx - h); m.n.setAttribute('y', m.cy - h); m.n.setAttribute('width', 2 * h); m.n.setAttribute('height', 2 * h); }
+      else { m.n.setAttribute('x', m.ax + 10 / k); m.n.setAttribute('y', m.ay + 16 / k); m.n.style.fontSize = (11 / k) + 'px'; } } };
+    const zbox = mk('div', 'ab-zoombox'); const zb = {};
+    const zoom = d3.zoom().scaleExtent([1, 8]).translateExtent([[0, 0], [W, H]]).extent([[0, 0], [W, H]])
+      .filter((e) => (e.type === 'wheel' || !e.button) && (e.type !== 'touchstart' || e.touches.length > 1) && e.type !== 'dblclick')
+      .on('zoom', (e) => { zt = e.transform; zg.attr('transform', zt); fitMarks(zt.k); tip.hide(); zb.reset.disabled = zb.out.disabled = zt.k <= 1.001; zb.in.disabled = zt.k >= 7.99; stage.classList.toggle('zoomed', zt.k > 1.001); });
+    svg.call(zoom).on('dblclick.zoom', null);
+    for (const [k, t, lbl, fn] of [['in', '+', 'Zoom in', () => svg.transition().duration(250).call(zoom.scaleBy, 1.6)], ['out', '−', 'Zoom out', () => svg.transition().duration(250).call(zoom.scaleBy, 1 / 1.6)], ['reset', '⟲', 'Show the whole world', () => svg.transition().duration(300).call(zoom.transform, d3.zoomIdentity)]]) { const b = mk('button', '', t); b.type = 'button'; b.title = lbl; b.setAttribute('aria-label', lbl); b.addEventListener('click', fn); zb[k] = b; zbox.append(b); }
+    stage.append(zbox);
+    const size = W + 'x' + H; if (zsize !== size) { zt = null; zsize = size; }
+    svg.call(zoom.transform, zt || d3.zoomIdentity);
     note.textContent = 'SOURCE: CLOUDFLARE RADAR (' + D.M.license + ') · UPDATED ' + VC.fdt(D.M.generated).toUpperCase() + ' · ORIGIN = WHERE TRAFFIC CAME FROM, NOT WHO IS BEHIND IT · MOVING DOTS ARE ILLUSTRATIVE' + (D.M.status === 'stale' ? ' · SOURCE UNAVAILABLE ON LAST REFRESH' : '');
     const col = (h, rows) => { const d = mk('div', 'ab-col'); d.append(mk('h3', '', h)); const mx = d3.max(rows, r => r[1]) || 1; rows.slice(0, 5).forEach(([l, v, cc], i) => { const r = mk('button', 'ab-r'); r.type = 'button'; r.append(mk('span', 'ab-n', String(i + 1).padStart(2, '0')), mk('b', '', l), mk('em', '', pct(v))); const bar = mk('span', 'ab-bar'); const b = mk('i'); b.style.width = (100 * v / mx) + '%'; bar.append(b); r.append(bar); if (cc) r.addEventListener('click', () => setFocus(cc)); d.append(r); }); if (!rows.length) d.append(mk('p', 'ab-msg', 'NONE AMONG THE TOP ROUTES')); panel.append(d); };
     if (S.focus) { col('ATTACKS ON ' + nameOf(D, S.focus).toUpperCase() + ' FROM', R.pairs.filter(p => p[1] === S.focus && p[0] !== S.focus).map(p => [nameOf(D, p[0]), p[2], p[0]])); col('ATTACKS FROM ' + nameOf(D, S.focus).toUpperCase() + ' TO', R.pairs.filter(p => p[0] === S.focus && p[1] !== S.focus).map(p => [nameOf(D, p[1]), p[2], p[1]])); }
     else { col('TOP ORIGINS', R.origins.map(([c, v]) => [nameOf(D, c), v, c])); col('TOP TARGETS', R.targets.map(([c, v]) => [nameOf(D, c), v, c])); }
     col('TOP ROUTES', R.pairs.filter(p => p[0] !== p[1]).map(p => [nameOf(D, p[0]) + ' → ' + nameOf(D, p[1]), p[2], p[0]]));
+    if (!forced && (Math.abs(stage.clientWidth - W) > 4 || Math.abs(stage.clientHeight - H) > 4)) { forced = [stage.clientWidth, stage.clientHeight]; try { return paint(); } finally { forced = null; } }
     tick.append(mk('span', 'ab-tl', 'ROUTES')); const tv = mk('div', 'ab-tv'); const tr = mk('div', 'ab-tr'); for (let k = 0; k < 2; k++) for (const p of R.pairs.slice(0, 14)) { const s = mk('span'); s.append(mk('b', '', pct(p[2])), document.createTextNode(nameOf(D, p[0]).toUpperCase() + ' → ' + nameOf(D, p[1]).toUpperCase())); tr.append(s); } tv.append(tr); tick.append(tv);
   };
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.focus) setFocus(S.focus); });
