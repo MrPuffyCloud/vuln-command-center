@@ -130,6 +130,8 @@ republished marked as degraded and the run fails, so GitHub emails you.
   Without it, only 25 unscored records are looked up per run.
 - **Attack map:** needs a free Cloudflare API token with the "Read Cloudflare Radar data" policy, stored as the
   repository secret `CLOUDFLARE_RADAR_TOKEN`. Radar data is licensed CC BY-NC 4.0 (non-commercial).
+  The map appears on the Threat intelligence page, full screen at `attackmap.html`, and as the backdrop of the
+  homepage briefing banner (top 9 routes of the last 24 h). Without current data the banner shows as before.
 - **SEC requests:** SEC asks automated tools to identify themselves. Optionally add a repository secret
   `SEC_USER_AGENT` such as `Your Name your@email.com`; without it a generic identifier is sent.
 - **Failure emails:** GitHub sends them to whoever last edited the schedule; check

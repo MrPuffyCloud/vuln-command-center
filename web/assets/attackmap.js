@@ -41,6 +41,61 @@ function drawRoutes(g, D, proj, pairs, opt) {
 }
 
 /* ====================== IN-SITE CARD ====================== */
+/* homepage briefing banner: dim live map behind the headline, top routes, caption + link to the board.
+   Draws nothing (banner stays as it was) if the data is missing or not current. */
+VC.attackBanner = function (ban) {
+  if (typeof topojson === 'undefined' || typeof d3 === 'undefined') return;
+  load().then((D) => {
+    if (!['ok', 'stale'].includes(D.M.status) || !D.M.layers || !D.M.layers.l3) return;
+    const R = D.M.layers.l3.ranges && D.M.layers.l3.ranges['1d']; if (!R || !(R.pairs || []).length) return;
+    const routes = R.pairs.filter(p => p[0] !== p[1] && ll(D, p[0]) && ll(D, p[1]));
+    if (!routes.length) return;
+    const host = mk('div', 'banmap'); host.setAttribute('aria-hidden', 'true'); ban.prepend(host); ban.classList.add('has-map');
+    const top = routes[0]; const cap = mk('div', 'bancap');
+    const dot = mk('span', 'dot'); const b = mk('b', '', nameOf(D, top[0]) + ' → ' + nameOf(D, top[1]));
+    const go = mk('a', 'btn', 'Live attack board ⤢'); go.href = 'attackmap.html';
+    cap.append(dot, document.createTextNode('Top attack route, last 24 h: '), b, document.createTextNode(' · ' + pct(top[2]) + ' of attacks' + (D.M.status === 'stale' ? ' (last available)' : '') + ' '), go);
+    ban.querySelector('.bin').after(cap);
+    let cur = null, shown = true;
+    const draw = () => {
+      if (cur) cur.stop(); host.replaceChildren(); cur = null;
+      const matrix = document.documentElement.dataset.theme === 'matrix';
+      const w = ban.clientWidth, h = ban.clientHeight; if (!w || !h) return;
+      const phone = w < 700, rad = Math.PI / 180, N = 83.5, S = -56;
+      const boxH = phone ? 150 : h * 1.08, boxW = phone ? w - 16 : Math.min(w * .58, boxH * 2.58);
+      const sc = Math.min(boxW / (2 * Math.PI), boxH / ((N - S) * rad));
+      const cx = phone ? w / 2 : w - 18 - sc * Math.PI;
+      const cy = (phone ? 8 : (h - sc * (N - S) * rad) / 2 + 6) + sc * N * rad;
+      const proj = d3.geoEquirectangular().scale(sc).translate([cx, cy]); const path = d3.geoPath(proj);
+      const coast = matrix ? '#39ff88' : '#38bdf8', hot = matrix ? '#ff3b5c' : '#f43f5e', mid = '#f59e0b';
+      const svg = d3.select(host).append('svg').attr('width', w).attr('height', h);
+      const defs = svg.append('defs');
+      const f = defs.append('filter').attr('id', 'bn-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
+      f.append('feGaussianBlur').attr('stdDeviation', 2).attr('result', 'b'); const mg = f.append('feMerge'); mg.append('feMergeNode').attr('in', 'b'); mg.append('feMergeNode').attr('in', 'SourceGraphic');
+      const lg = defs.append('linearGradient').attr('id', 'bn-fade');
+      const stop = (o, a) => lg.append('stop').attr('offset', o).attr('stop-color', '#fff').attr('stop-opacity', a);
+      if (phone) { lg.attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1); stop(0, 1); stop(.28, .9); stop(.45, 0); ban.style.removeProperty('--ml'); }
+      else { const ml = (cx - sc * Math.PI) / w; lg.attr('x1', 0).attr('x2', 1); stop(Math.max(0, ml - .08), 0); stop(Math.min(1, ml + .03), 1); ban.style.setProperty('--ml', (ml * 100).toFixed(1) + '%'); }
+      defs.append('mask').attr('id', 'bn-mask').append('rect').attr('width', w).attr('height', h).attr('fill', 'url(#bn-fade)');
+      const g = svg.append('g').attr('mask', 'url(#bn-mask)');
+      g.append('g').attr('filter', 'url(#bn-glow)').selectAll('path').data(D.land.features).join('path').attr('d', path)
+        .attr('fill', matrix ? 'rgba(57,255,136,.04)' : 'rgba(56,189,248,.05)').attr('stroke', coast).attr('stroke-opacity', .45).attr('stroke-width', .7);
+      const rg = g.append('g').attr('filter', 'url(#bn-glow)').style('pointer-events', 'none');
+      cur = drawRoutes(rg, D, proj, routes.slice(0, 9), { maxLift: sc * 1.1, liftK: .4, w0: .8, w1: 2, glow: false, period: 5200,
+        color: (role, v, p) => p === top ? '#fff' : v > .55 ? hot : mid, dotR: () => 2.2, dotColor: () => '#fff' });
+      for (const [c] of (R.targets || []).slice(0, 4)) { const A = ll(D, c); if (!A) continue; const p = proj(A);
+        for (const r of [6, 12]) rg.append('circle').attr('class', still ? null : 'bn-ring').attr('cx', p[0]).attr('cy', p[1]).attr('r', r).attr('fill', 'none').attr('stroke', hot).attr('stroke-opacity', .6 - r / 30);
+        rg.append('circle').attr('cx', p[0]).attr('cy', p[1]).attr('r', 2.6).attr('fill', hot); }
+      if (!shown && cur) cur.stop();
+    };
+    requestAnimationFrame(draw);
+    let tm = 0, lastW = ban.clientWidth;
+    new ResizeObserver(() => { if (Math.abs(ban.clientWidth - lastW) < 2 && host.firstChild) return; lastW = ban.clientWidth; clearTimeout(tm); tm = setTimeout(draw, 150); }).observe(ban);
+    document.addEventListener('vc-theme', draw);
+    if ('IntersectionObserver' in window) new IntersectionObserver((es) => { const v = es[0].isIntersecting; if (v === shown) return; shown = v; if (v) draw(); else if (cur) cur.stop(); }).observe(ban);
+  }).catch(() => {});
+};
+
 VC.attackCard = function (host) {
   const c = VC.card('Global attack traffic', 'radar', { id: 'attack-map', color: 'var(--r)', sub: 'Where attacks blocked by Cloudflare came from and which countries they targeted. Line thickness is the share of all attacks. Click a country or a route to focus it.' });
   host.append(c);

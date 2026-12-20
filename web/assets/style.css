@@ -536,3 +536,21 @@ body.am-board #app,body.am-board #main{height:100vh;padding:0;display:grid;grid-
 @media(max-width:800px){.ab-panel{grid-template-columns:1fr}.ab-t2,.ab-lv{display:none}.ab-top{gap:12px;padding:8px 12px}.ab-ctl,.ab-note{padding-left:12px;padding-right:12px}}
 .ab-tr span{flex:none}
 @media(max-width:800px){body.am-board{height:auto;overflow:auto}body.am-board #app,body.am-board #main{height:auto;grid-template-rows:auto auto auto auto auto 40px}.ab-stage{height:62vw;min-height:220px}.ab-panel{max-height:none}.ab-tick{position:sticky;bottom:0;background:var(--ab-bg);height:40px}}
+
+/* homepage banner: live attack map backdrop */
+.banmap{position:absolute;inset:0;z-index:0;pointer-events:none}
+.ban.has-map{min-height:300px}
+.ban.has-map::after{display:none}
+.ban.has-map canvas{display:none}
+.ban.has-map .bin,.ban.has-map .bancap{position:relative;z-index:2;max-width:50%}
+.ban.has-map:before{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(8,26,40,.85) 0%,rgba(8,26,40,.6) calc(var(--ml,40%) - 6%),rgba(8,26,40,0) var(--ml,40%))}
+:root[data-theme=matrix] .ban.has-map:before{background:linear-gradient(90deg,rgba(2,8,6,.94) 0%,rgba(2,8,6,.7) calc(var(--ml,40%) - 6%),rgba(2,8,6,0) var(--ml,40%))}
+.ban.has-map .more{margin-left:0}
+.bancap{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:14px;font-size:12.5px;color:#cbd5e1}
+:root[data-theme=matrix] .bancap{color:#b6f5cf}
+.bancap b{color:#fff}
+.bancap .btn{min-height:28px;font-size:12px;padding:0 10px;margin-left:4px}
+.bancap .dot{width:8px;height:8px;border-radius:50%;background:#f43f5e;box-shadow:0 0 8px #f43f5e;flex:none}
+.bn-ring{transform-box:fill-box;transform-origin:center;animation:bnpulse 2.4s ease-out infinite}
+@keyframes bnpulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.6);opacity:0}}
+@media(max-width:700px){.ban.has-map{min-height:0;padding-top:150px}.ban.has-map .bin,.ban.has-map .bancap{max-width:100%}.ban.has-map:before{background:linear-gradient(180deg,rgba(8,26,40,0) 0,rgba(8,26,40,0) 110px,rgba(8,26,40,.92) 170px)}:root[data-theme=matrix] .ban.has-map:before{background:linear-gradient(180deg,rgba(2,8,6,0) 0,rgba(2,8,6,0) 110px,rgba(2,8,6,.94) 170px)}}

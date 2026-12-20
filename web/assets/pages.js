@@ -49,7 +49,7 @@ function home(main) {
     const cweName = (id) => (W[id] && W[id].name) || id;
 
     /* fixed layout: banner, filter bar, mine row, tiles, main grid + rail */
-    const ban = mk('section', 'ban'); const bi = mk('div', 'bin'); ban.append(bi); main.append(ban); VC.rain(ban);
+    const ban = mk('section', 'ban'); const bi = mk('div', 'bin'); ban.append(bi); main.append(ban); VC.rain(ban); if (VC.attackBanner) setTimeout(() => VC.attackBanner(ban), 0);
     const fbar = mk('div', 'fbar'); fbar.setAttribute('aria-live', 'polite'); main.append(fbar);
     const mineRow = mk('div', 'mine'); mineRow.hidden = true; main.append(mineRow);
     const kpis = mk('div', 'kpis'); main.append(kpis);
