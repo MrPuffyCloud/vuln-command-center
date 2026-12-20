@@ -206,8 +206,8 @@ def sec_filings(fetch_json, now, days=120):
     start = (now - dt.timedelta(days=days)).date().isoformat()
     ua = {"User-Agent": os.environ.get("SEC_USER_AGENT") or "VulnCommandCenter research (mrpuffycloud.github.io)"}
     out, seen = [], set()
-    for frm in (0, 100):
-        q = urllib.parse.urlencode({"q": '"Item 1.05"', "forms": "8-K,8-K/A", "dateRange": "custom", "startdt": start,
+    for frm in (0, 100, 200):
+        q = urllib.parse.urlencode({"q": '"Material Cybersecurity Incidents"', "forms": "8-K,8-K/A", "dateRange": "custom", "startdt": start,
                                     "enddt": now.date().isoformat(), "from": frm})
         d = fetch_json("https://efts.sec.gov/LATEST/search-index?" + q, headers=ua)
         hits = ((d or {}).get("hits") or {}).get("hits") or []
