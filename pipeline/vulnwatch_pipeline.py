@@ -22,7 +22,8 @@ import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import enrich, state, learn, sitegen  # noqa: E402
-import forecast, vendors, impact, attackmap, alerts, share
+import forecast, vendors, impact, attackmap, alerts
+import share as sharegen
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -436,7 +437,7 @@ def main():
     site_url = os.environ.get("SITE_URL") or "https://mrpuffycloud.github.io/vuln-command-center/"
     open(f"{OUT}/feed.xml", "w").write(learn.rss(rows, archive, site_url, stamp))
     try:
-        notes.append(share.build(os.path.dirname(os.path.abspath(OUT)), rows, cat, summ["counts"], site_url, stamp))
+        notes.append(sharegen.build(os.path.dirname(os.path.abspath(OUT)), rows, cat, summ["counts"], site_url, stamp))
     except Exception as e:  # previews are optional; never fail the refresh over them
         notes.append(f"Share: failed ({type(e).__name__}: {e})")
     cl = [r for r in rows if r["feed"] == "CVE List"]
