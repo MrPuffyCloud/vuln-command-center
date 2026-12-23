@@ -134,7 +134,15 @@ VC.search = (input, box) => {
 
 /* ---------- shared bits ---------- */
 VC.card = (title, ic, opts = {}) => { const c = mk('section', 'card'); if (opts.id) c.id = opts.id; const h = mk('h2'); if (ic) { const s = icon(ic); s.style.color = opts.color || 'var(--c2)'; h.append(s); } h.append(document.createTextNode(title)); if (opts.more) { const a = mk('a', 'va', opts.more[0]); a.href = opts.more[1]; h.append(a); } c.append(h); if (opts.sub) c.append(mk('p', 'sub', opts.sub)); return c; };
-VC.share = (url, label = 'Copy link') => { const b = mk('button', 'share', label); b.type = 'button'; b.addEventListener('click', async (e) => { e.preventDefault(); e.stopPropagation(); const full = new URL(url, location.href).href; try { await navigator.clipboard.writeText(full); b.textContent = 'Copied'; } catch (err) { b.textContent = full; } setTimeout(() => { b.textContent = label; }, 2000); }); return b; };
+VC.SITE = new URL('./', location.href).href;
+/* copy a link; on phones and tablets open the system share sheet instead */
+VC.share = (url, label = 'Copy link', title) => { const b = mk('button', 'share', label); b.type = 'button'; b.addEventListener('click', async (e) => { e.preventDefault(); e.stopPropagation(); const full = new URL(url, location.href).href;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: title || document.title, url: full }); return; } catch (err) { if (err && err.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(full); b.textContent = 'Copied'; } catch (err) { b.textContent = full; } setTimeout(() => { b.textContent = label; }, 2000); }); return b; };
+/* copy a plain-text summary (for chat, email or a ticket) */
+VC.copyText = (getText, label = 'Copy summary') => { const b = mk('button', 'share', label); b.type = 'button'; b.title = 'Copy as plain text for chat, email or a ticket'; b.addEventListener('click', async (e) => { e.preventDefault(); e.stopPropagation(); const txt = getText();
+  try { await navigator.clipboard.writeText(txt); b.textContent = 'Copied'; } catch (err) { const ta = mk('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0'; document.body.append(ta); ta.select(); try { document.execCommand('copy'); b.textContent = 'Copied'; } catch (x) { b.textContent = 'Copy failed'; } ta.remove(); } setTimeout(() => { b.textContent = label; }, 2000); }); return b; };
+VC.briefText = (b) => b ? [b.headline, '', ...(b.items || []).map(i => '• ' + i.tag + ': ' + i.text), '', 'Vulnerability Command Center · ' + VC.dfmt(b.date), VC.SITE + 'briefings.html'].join('\n') : '';
 VC.gl = (text, tip) => { const s = mk('span', 'gl', text); s.tabIndex = 0; s.dataset.tip = tip; return s; };
 VC.pill = (p) => mk('span', 'pill ' + p, p);
 VC.slaText = (r) => { if (!r.sla_due || r.priority === 'P4') return null; const d = VC.daysTo(r.sla_due); return { cls: d < 0 ? 'od' : d <= 3 ? 'soon' : '', t: d < 0 ? 'Overdue ' + (-d) + 'd' : d === 0 ? 'Due today' : 'Due in ' + d + 'd' }; };

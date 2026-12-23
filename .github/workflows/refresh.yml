@@ -73,11 +73,15 @@ jobs:
       - name: Fetch the previous published data (state + last-known-good)
         run: |
           mkdir -p prev
-          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses summary ledger track vendors kev_published rules nvd_cache impact attackmap; do
+          for f in vulns kev_catalog intake feed_health changes history status insights brief briefs weaknesses summary ledger track vendors kev_published rules nvd_cache impact attackmap alerts alerts_state; do
             curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
           done
           curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/feed.xml" -o prev/feed.xml || rm -f prev/feed.xml
           ls -la prev
+
+      - name: Install Pillow (draws the link-preview images; optional)
+        continue-on-error: true
+        run: python -m pip install --disable-pip-version-check -q "pillow==11.3.0"
 
       - name: Collect, enrich, validate
         id: collect
@@ -118,11 +122,22 @@ jobs:
           cat = json.load(open(f"{d}/kev_catalog.json"))["rows"]
           lib = json.load(open(f"{d}/weaknesses.json"))
           sitegen.shards(rows, cat, d, json.load(open(f"{d}/vulns.json"))["generated"], lib)
+          try:
+              import share
+              summ = json.load(open(f"{d}/summary.json"))
+              print(share.build("site", rows, cat, summ["counts"], "${{ steps.pages.outputs.base_url }}/", summ["generated"]))
+          except Exception as e:
+              print("share previews skipped:", e)
           PY
 
       - name: Assemble site
         run: |
           cp -r web/* site/
+          [ -f site/og.jpg ] || cp web/assets/og-default.jpg site/og.jpg
+          # absolute addresses for link previews (crawlers need full URLs)
+          SITE="${{ steps.pages.outputs.base_url }}/"
+          STAMP="$(date -u +%Y%m%d%H%M)"
+          sed -i "s|%SITE%|${SITE}|g; s|%STAMP%|${STAMP}|g" site/*.html
           if [ -f site/data/feed.xml ]; then mv site/data/feed.xml site/feed.xml; fi
           touch site/.nojekyll
           ls -la site site/data

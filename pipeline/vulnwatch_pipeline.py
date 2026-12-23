@@ -22,7 +22,7 @@ import json, os, re, sys, time, datetime as dt, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import enrich, state, learn, sitegen  # noqa: E402
-import forecast, vendors, impact, attackmap
+import forecast, vendors, impact, attackmap, alerts, share
 
 KEV_URL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 DELTA_URL = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json"
@@ -412,6 +412,11 @@ def main():
     am, n9 = attackmap.build(stamp, state.load_prev(PREV, "attackmap.json"))
     notes.append(n9)
     dump("attackmap.json", am)
+    al, al_state, n10 = alerts.build(lambda u: enrich.fetch(u, tries=2, timeout=40, headers=impact.BROWSER_UA, raw=True),
+                                     state.load_prev(PREV, "alerts_state.json"), kev, stamp, now)
+    notes.append(n10)
+    dump("alerts.json", al)
+    dump("alerts_state.json", al_state)
     dump("ledger.json", ledger)
     dump("track.json", track)
     dump("rules.json", {"generated": stamp, **rules})
@@ -430,6 +435,10 @@ def main():
     sitegen.shards(rows, cat, OUT, stamp, lib)
     site_url = os.environ.get("SITE_URL") or "https://mrpuffycloud.github.io/vuln-command-center/"
     open(f"{OUT}/feed.xml", "w").write(learn.rss(rows, archive, site_url, stamp))
+    try:
+        notes.append(share.build(os.path.dirname(os.path.abspath(OUT)), rows, cat, summ["counts"], site_url, stamp))
+    except Exception as e:  # previews are optional; never fail the refresh over them
+        notes.append(f"Share: failed ({type(e).__name__}: {e})")
     cl = [r for r in rows if r["feed"] == "CVE List"]
     kv = [r for r in rows if r["feed"] == "CISA KEV"]
     pct = lambda xs, k: round(100 * sum(1 for r in xs if r[k] == "pass") / max(1, sum(1 for r in xs if r[k] != "n/a")))

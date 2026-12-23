@@ -15,6 +15,7 @@ static page to GitHub Pages.
 | [NIST NVD](https://nvd.nist.gov/) | Scores for records published without one; third opinion for score disputes |
 | [Metasploit](https://github.com/rapid7/metasploit-framework), [Nuclei templates](https://github.com/projectdiscovery/nuclei-templates), [Exploit-DB](https://gitlab.com/exploit-database/exploitdb), [PoC-in-GitHub](https://github.com/nomi-sec/PoC-in-GitHub) | Whether working exploit code or detection templates exist |
 | [Ubuntu](https://github.com/canonical/ubuntu-security-notices) and Debian (via [OSV.dev](https://osv.dev)) | Fixed package versions per distro release |
+| National agency alerts: [Canadian Centre for Cyber Security](https://www.cyber.gc.ca/en/alerts-advisories), [NCSC (UK)](https://www.ncsc.gov.uk/), [CERT-EU](https://cert.europa.eu/publications/security-advisories), [BSI / CERT-Bund](https://wid.cert-bund.de/) (CSAF index), [CERT-FR](https://www.cert.ssi.gouv.fr/), [JPCERT/CC](https://www.jpcert.or.jp/at/) | Which agencies have warned about each exploited CVE, and how many days before or after CISA. Matched by CVE number from feed text or the alert page (pages cached, fetched once). Australia's ACSC is left out: cyber.gov.au does not answer requests from GitHub's runners |
 
 Every enrichment source is fail-soft: if one is down, the run continues without that signal.
 
@@ -66,18 +67,26 @@ web/assets/pages.js              one renderer per page, picked by <body data-pag
 |---|---|
 | `index.html` | Dashboard: briefing banner, P1–P4 tiles with day-on-day change, escalations, top of the queue, KEV trend, "Where the risk is" (platforms, vendors, weaknesses), deadlines, data health, watch list, quick actions. Linked views: click a platform, vendor or weakness, or click or drag across KEV weeks, and every panel filters; filters live in the address (`?plat=`, `vendor=`, `cwe=`, `from=`/`to=`) so a view can be shared |
 | `queue.html` | Full remediation queue. Filters live in the address (`?q=`, `pri=P1,P2`, `plat=`, `feed=kev`, `flag=overdue|weap|new|mine|inv|fix`, `sort=`), so any view can be shared |
-| `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes |
+| `cve.html?id=CVE-…` | One vulnerability: what to do, facts, validation, explainer, score decoder, timeline, distro fixes, which national agencies have warned. "Copy summary" puts a plain-text summary on the clipboard; "Copy link" gives the `c/CVE-….html` preview link |
 | `attackmap.html` | Full-screen Global Attack Board: origin → target routes of attacks mitigated by Cloudflare, attack level, top origins/targets/routes, click a country to focus (`?layer=l3|l7&range=1d|7d|28d&focus=US`) |
-| `threats.html` | Ticker, insights, threat map (platform slices, distance = time to deadline, size = EPSS; hover, tap or arrow keys), 72-hour intake, KEV weeks, top vendors, daily trend |
+| `threats.html` | Global attack traffic map; "How fast the world warns" (pick an exploited CVE: agencies light up as they publish alerts, replay, each agency's typical response time, most widely warned; `?alert=CVE-…`); ticker, insights, threat map (platform slices, distance = time to deadline, size = EPSS; hover, tap or arrow keys), 72-hour intake, KEV weeks, top vendors, daily trend |
 | `impact.html` | Impact: official disclosures (SEC 8-K Item 1.05 filings; HHS healthcare breaches with people affected) and 30 days of headlines from reputable outlets and government advisories, grouped by event with outlet counts, linked to CVEs and vendors. Headlines and links only; no leak-site data; impact numbers only from regulators or quoted from the headline |
 | `track.html` | Track record: every early (P1/P2 before KEV) call, logged at the time and graded when CISA confirms exploitation; hits, misses, warning time, better-than-chance check |
 | `vendors.html` | Vendor league table: confirmed exploitation per vendor (24 months, all time), days from disclosure to exploitation, share exploited at disclosure, ransomware, repeat weaknesses |
 | `platforms.html` / `platform.html?p=` | Blast-radius grid, and one page per platform |
 | `briefings.html` | Today's brief, changes since the last sync (`#changes`), weekly archive (`#2026-W50`) |
 | `learn.html` | Glossary and the weakness library (`#CWE-79`) |
-| `about.html` | Sources, validation, priority and deadline rules, limitations, privacy |
+| `about.html` | Sources, validation, priority and deadline rules, embeddable badge with copy-ready HTML and Markdown, limitations, privacy |
 
 The look switch in the top bar flips between **Console** (default) and **Matrix** (the original control-room look); the choice is kept in the browser. Old single-page links (`index.html#cve-…`, `#platform-…`, `#learn-…`, `#brief-…`) redirect to the new pages.
+
+## Sharing
+
+- Every page carries Open Graph / Twitter tags, so links show a preview card in Slack, Teams, LinkedIn and chat apps. `%SITE%` and `%STAMP%` in the HTML are filled in when the site is assembled.
+- `og.jpg` is redrawn every refresh with the headline numbers (Pillow; `web/assets/og-default.jpg` is used if it cannot be drawn).
+- `c/CVE-….html`: one tiny page per CVE in view and per KEV entry, with its own title, description and (for P1/P2) its own preview image in `c/img/`; it forwards visitors to `cve.html?id=…`.
+- `badge.svg`: "exploited now | N P1 · N overdue", for embedding.
+- On phones and tablets, "Copy link" opens the system share sheet.
 
 ## Scoring rules are versioned
 
